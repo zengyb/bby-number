@@ -4,8 +4,8 @@ compatibility_date = "2025-02-01"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "baobaoyang-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_name = "bby-number-db"
+database_id = "19c83b30-31e5-4044-8f27-6d5c59e90a28"
 
 [vars]
 # Comma-separated allowed frontend origins for CORS (e.g. "https://your-domain.pages.dev")
