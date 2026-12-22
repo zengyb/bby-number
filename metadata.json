@@ -1,0 +1,6 @@
+{
+  "name": "抱抱羊·数感启蒙",
+  "description": "面向 3–7 岁亲子家庭的实木数感启蒙免费伴学工坊，包含原木 2D/3D 拼搭、四大动态数感挑战、亲子伴学路径与 A4/A5 1:1 实寸任务底图打印。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

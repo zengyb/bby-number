@@ -1,0 +1,1669 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Palette,
+  Printer,
+  Scissors,
+  ShoppingBag,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { CHALLENGES_BY_KIT, LEVEL_META, getAllChallenges } from '../data/challenges';
+import {
+  DEVELOPMENTAL_STAGES,
+  MATH_MODULES,
+  MATH_MODULE_MAP,
+  STAGE_MAP,
+  getChallengePedagogy,
+} from '../data/curriculum';
+import { DOC_MODULE_NAMES, SHORT_MODULE_TO_DOC } from '../data/knowledgeGraph';
+import { KITS, PIECE_DEFS, UNIT_CM, UNIT_MM, getKitById } from '../data/kits';
+import {
+  ChallengeCard,
+  CustomPrintCard,
+  DocModuleId,
+  KitId,
+  StageId,
+  StructuredQuestion,
+} from '../types/moduwood';
+import { getPolyBounds, getTransformedPoly } from '../utils/geometry';
+import {
+  ManipulativePrintMatSvg,
+  getManipulativeMatInfo,
+} from './ManipulativePrintMat';
+
+interface PrintCenterViewProps {
+  activeKitId: KitId;
+  activeStageId: StageId;
+  questions: StructuredQuestion[];
+  customCards: CustomPrintCard[];
+  preselectedCardId: string | null;
+  preselectedQuestion: StructuredQuestion | null;
+  onConsumePreselect: () => void;
+  onConsumePreselectedQuestion: () => void;
+  onDeleteCustomCard: (id: string) => void;
+  shopEnabled?: boolean;
+  onOpenShopDrawer: (focusKitId?: KitId) => void;
+  onNotify: (text: string, tone?: 'dark' | 'success' | 'warn') => void;
+}
+
+type PaperPackingMode = 'a4-true-1to1' | 'a4-compact' | 'a5-single';
+type PrintColorTheme = 'color' | 'bw';
+type PrintSourceTab = 'modules' | 'official' | 'custom';
+
+interface PrintableItem {
+  id: string;
+  kind: 'question' | 'challenge' | 'custom';
+  title: string;
+  ageTag: string;
+  levelTag: string;
+  moduleTag: string;
+  desc: string;
+  parentSetupGuide: string;
+  parentPrompt: string;
+  masteryTip: string;
+  targetU: number;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number; w: number; h: number };
+  matWidthMm?: number;
+  matHeightMm?: number;
+  matTypeLabel?: string;
+  question?: StructuredQuestion;
+  challenge?: ChallengeCard;
+  custom?: CustomPrintCard;
+}
+
+interface SheetRow {
+  kind: 'full' | 'half' | 'pair';
+  items: PrintableItem[];
+}
+
+interface PackedSheet {
+  paper: 'a4' | 'a5';
+  rows: SheetRow[];
+}
+
+function toPrintableQuestion(q: StructuredQuestion, customId?: string): PrintableItem {
+  const matInfo = getManipulativeMatInfo(q);
+  const st = STAGE_MAP[q.stage];
+  const wU = +(matInfo.widthMm / UNIT_MM).toFixed(2);
+  const hU = +(matInfo.heightMm / UNIT_MM).toFixed(2);
+  return {
+    id: customId || `q::${q.question_id}`,
+    kind: 'question',
+    title: q.title,
+    ageTag: `${q.stage} · ${st?.ageRef || q.age_reference}`,
+    levelTag: matInfo.matTypeLabel,
+    moduleTag: `${q.module_id} ${DOC_MODULE_NAMES[q.module_id] || q.module_name}`,
+    desc: q.instruction,
+    parentSetupGuide: matInfo.setupText,
+    parentPrompt:
+      q.parent_guide?.recommended_question ||
+      '“请用桌上的 3cm 实木积木亲手摆一摆，再把你的发现讲给爸爸妈妈听！”',
+    masteryTip: q.assessment.mastery_evidence,
+    targetU: Math.max(1, Math.round(wU)),
+    bounds: { minX: 0, minY: 0, maxX: wU, maxY: hU, w: wU, h: hU },
+    matWidthMm: matInfo.widthMm,
+    matHeightMm: matInfo.heightMm,
+    matTypeLabel: matInfo.matTypeLabel,
+    question: q,
+  };
+}
+
+function toPrintableChallenge(ch: ChallengeCard): PrintableItem {
+  const kit = getKitById(ch.kitId);
+  const b = getPolyBounds(ch.targetPoly);
+  const ped = getChallengePedagogy(ch);
+  const mod = MATH_MODULE_MAP[ped.moduleId];
+  const st = STAGE_MAP[ped.stageId];
+  return {
+    id: ch.id,
+    kind: 'challenge',
+    title: ch.title,
+    ageTag: `${st.id} · ${kit.ageRange}`,
+    levelTag: `${LEVEL_META[ch.level].label} ${LEVEL_META[ch.level].stars}`,
+    moduleTag: `${mod.code} ${mod.name}`,
+    desc: ch.desc,
+    parentSetupGuide: `家长摆题：将对应套装的 3cm 实木积木放于一旁，让孩子直接严丝合缝盖满 1:1 轮廓框。`,
+    parentPrompt: ch.parentPrompt,
+    masteryTip: ped.masteryCriteria[1] || ped.masteryCriteria[0],
+    targetU: ch.targetArea,
+    bounds: b,
+    challenge: ch,
+  };
+}
+
+function toPrintableCustom(card: CustomPrintCard): PrintableItem {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of card.pieces) {
+    const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+    const pb = getPolyBounds(poly);
+    minX = Math.min(minX, pb.minX);
+    minY = Math.min(minY, pb.minY);
+    maxX = Math.max(maxX, pb.maxX);
+    maxY = Math.max(maxY, pb.maxY);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 4;
+    maxY = 4;
+  }
+  return {
+    id: card.id,
+    kind: 'custom',
+    title: card.title,
+    ageTag: '自由创作',
+    levelTag: `${card.pieces.length} 块原木`,
+    moduleTag: '自创底图',
+    desc: card.note,
+    parentSetupGuide: `家长摆题：准备 ${card.pieces.length} 块实木积木，请孩子用实物严丝合缝盖满轮廓。`,
+    parentPrompt: '试着用实木积木严丝合缝盖住轮廓，看看有没有不同的拼法？',
+    masteryTip: '能让孩子说出用了哪几种积木、总当量是多少，并尝试第二种拼法',
+    targetU: card.totalU,
+    bounds: { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY },
+    custom: card,
+  };
+}
+
+interface PrintSvgOptions {
+  showGrid: boolean;
+  showHints: boolean;
+  theme: PrintColorTheme;
+}
+
+const CleanOutlineSvg: React.FC<{
+  item: PrintableItem;
+  options: PrintSvgOptions;
+  scalePxPerU?: number;
+  maxWidthU?: number;
+}> = ({ item, options, scalePxPerU, maxWidthU = 6.0 }) => {
+  const padU = 0.18;
+  const rawMinX = item.bounds.minX - padU;
+  const rawMinY = item.bounds.minY - padU;
+  const rawW = Math.max(1, item.bounds.w + padU * 2);
+  const rawH = Math.max(1, item.bounds.h + padU * 2);
+
+  const autoRotate = item.bounds.w > maxWidthU && item.bounds.h <= maxWidthU;
+  const finalW = autoRotate ? rawH : rawW;
+  const finalH = autoRotate ? rawW : rawH;
+
+  const isScreen = typeof scalePxPerU === 'number';
+  const widthStyle = isScreen
+    ? `${Math.round(finalW * scalePxPerU)}px`
+    : `${(finalW * UNIT_MM).toFixed(2)}mm`;
+  const heightStyle = isScreen
+    ? `${Math.round(finalH * scalePxPerU)}px`
+    : `${(finalH * UNIT_MM).toFixed(2)}mm`;
+
+  const isColor = options.theme === 'color';
+  const strokeMain = isColor ? '#E85334' : '#1A1410';
+  const fillTarget = isColor ? 'rgba(232, 83, 52, 0.10)' : 'none';
+  const hintStroke = isColor ? '#E85334' : '#706860';
+  const gridStroke = isColor ? '#E9D9D0' : '#DCD7D0';
+
+  const renderPolygons = () => {
+    if (item.kind === 'challenge' && item.challenge) {
+      const ch = item.challenge;
+      return (
+        <>
+          <polygon
+            points={ch.targetPoly.map((p) => p.join(',')).join(' ')}
+            fill={fillTarget}
+            stroke={strokeMain}
+            strokeWidth={0.052}
+            strokeLinejoin="round"
+          />
+          {options.showHints &&
+            ch.hintLines.map(([p1, p2], idx) => (
+              <line
+                key={`hl-${idx}`}
+                x1={p1[0]}
+                y1={p1[1]}
+                x2={p2[0]}
+                y2={p2[1]}
+                stroke={hintStroke}
+                strokeWidth={0.026}
+                strokeDasharray="0.12 0.09"
+                strokeOpacity={isColor ? 0.78 : 0.85}
+              />
+            ))}
+        </>
+      );
+    }
+
+    if (item.kind === 'custom' && item.custom) {
+      return (
+        <>
+          {item.custom.pieces.map((p, idx) => {
+            const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+            const pb = getPolyBounds(poly);
+            const def = PIECE_DEFS[p.type];
+            if (def.shapeKind === 'circle') {
+              return (
+                <circle
+                  key={`cp-${idx}`}
+                  cx={(pb.minX + pb.maxX) / 2}
+                  cy={(pb.minY + pb.maxY) / 2}
+                  r={0.48}
+                  fill={fillTarget}
+                  stroke={strokeMain}
+                  strokeWidth={0.042}
+                />
+              );
+            }
+            if (def.shapeKind === 'cylinder_bar') {
+              const horiz = pb.w >= pb.h;
+              return (
+                <rect
+                  key={`cp-${idx}`}
+                  x={pb.minX + 0.02}
+                  y={pb.minY + 0.02}
+                  width={pb.w - 0.04}
+                  height={pb.h - 0.04}
+                  rx={horiz ? 0.18 : pb.w * 0.44}
+                  ry={horiz ? pb.h * 0.44 : 0.18}
+                  fill={fillTarget}
+                  stroke={strokeMain}
+                  strokeWidth={0.042}
+                />
+              );
+            }
+            return (
+              <polygon
+                key={`cp-${idx}`}
+                points={poly.map((pt) => pt.join(',')).join(' ')}
+                fill={fillTarget}
+                stroke={strokeMain}
+                strokeWidth={0.042}
+                strokeLinejoin="round"
+              />
+            );
+          })}
+        </>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <svg
+      viewBox={`0 0 ${finalW} ${finalH}`}
+      style={{
+        width: widthStyle,
+        height: heightStyle,
+        maxWidth: isScreen ? '100%' : undefined,
+        maxHeight: isScreen ? '100%' : undefined,
+      }}
+      className="block shrink-0"
+    >
+      <g
+        transform={
+          autoRotate
+            ? `translate(${finalW}, 0) rotate(90) translate(${-rawMinX}, ${-rawMinY})`
+            : `translate(${-rawMinX}, ${-rawMinY})`
+        }
+      >
+        {options.showGrid && (
+          <g>
+            {Array.from(
+              { length: Math.ceil(item.bounds.maxX) - Math.floor(item.bounds.minX) + 1 },
+              (_, i) => Math.floor(item.bounds.minX) + i,
+            ).map((x) => (
+              <line
+                key={`pgx-${x}`}
+                x1={x}
+                y1={rawMinY}
+                x2={x}
+                y2={rawMinY + rawH}
+                stroke={gridStroke}
+                strokeWidth={0.016}
+                strokeDasharray="0.08 0.08"
+              />
+            ))}
+            {Array.from(
+              { length: Math.ceil(item.bounds.maxY) - Math.floor(item.bounds.minY) + 1 },
+              (_, i) => Math.floor(item.bounds.minY) + i,
+            ).map((y) => (
+              <line
+                key={`pgy-${y}`}
+                x1={rawMinX}
+                y1={y}
+                x2={rawMinX + rawW}
+                y2={y}
+                stroke={gridStroke}
+                strokeWidth={0.016}
+                strokeDasharray="0.08 0.08"
+              />
+            ))}
+          </g>
+        )}
+
+        {renderPolygons()}
+      </g>
+    </svg>
+  );
+};
+
+function packItemsIntoSheets(items: PrintableItem[], mode: PaperPackingMode): PackedSheet[] {
+  if (items.length === 0) return [];
+
+  if (mode === 'a5-single') {
+    return items.map((item) => ({
+      paper: 'a5',
+      rows: [{ kind: 'half', items: [item] }],
+    }));
+  }
+
+  const rows: SheetRow[] = [];
+
+  if (mode === 'a4-true-1to1') {
+    // True 1:1 physical scale: large mats (> 118mm tall) take a full A4 page; standard mats take 1 half-A4 (2 mats/page)
+    for (const item of items) {
+      if (item.kind === 'question') {
+        const tall = (item.matHeightMm || 80) > 110;
+        rows.push({ kind: tall ? 'full' : 'half', items: [item] });
+      } else {
+        const fitsHalf = item.bounds.h <= 3.85 && item.bounds.w <= 6.05;
+        rows.push({ kind: fitsHalf ? 'half' : 'full', items: [item] });
+      }
+    }
+  } else {
+    // a4-compact: Pack 2 cards side-by-side per row (up to 4 cards per A4 sheet!) to save paper
+    let pairBuffer: PrintableItem[] = [];
+    const flushPairs = () => {
+      while (pairBuffer.length >= 2) {
+        rows.push({ kind: 'pair', items: [pairBuffer.shift()!, pairBuffer.shift()!] });
+      }
+    };
+
+    for (const item of items) {
+      const canPair =
+        item.kind === 'question' || (item.bounds.w <= 2.85 && item.bounds.h <= 3.15);
+      if (canPair) {
+        pairBuffer.push(item);
+        flushPairs();
+      } else {
+        if (pairBuffer.length > 0) {
+          rows.push({ kind: 'half', items: [pairBuffer.shift()!] });
+        }
+        const fitsHalf = item.bounds.h <= 3.85 && item.bounds.w <= 6.05;
+        rows.push({ kind: fitsHalf ? 'half' : 'full', items: [item] });
+      }
+    }
+    if (pairBuffer.length > 0) {
+      rows.push({ kind: 'half', items: [pairBuffer.shift()!] });
+    }
+  }
+
+  const sheets: PackedSheet[] = [];
+  let rowBuffer: SheetRow[] = [];
+  for (const row of rows) {
+    if (row.kind === 'full') {
+      if (rowBuffer.length > 0) {
+        sheets.push({ paper: 'a4', rows: rowBuffer });
+        rowBuffer = [];
+      }
+      sheets.push({ paper: 'a4', rows: [row] });
+    } else {
+      rowBuffer.push(row);
+      if (rowBuffer.length === 2) {
+        sheets.push({ paper: 'a4', rows: rowBuffer });
+        rowBuffer = [];
+      }
+    }
+  }
+  if (rowBuffer.length > 0) {
+    sheets.push({ paper: 'a4', rows: rowBuffer });
+  }
+  return sheets;
+}
+
+export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
+  activeKitId,
+  activeStageId,
+  questions,
+  customCards,
+  preselectedCardId,
+  preselectedQuestion,
+  onConsumePreselect,
+  onConsumePreselectedQuestion,
+  onDeleteCustomCard,
+  shopEnabled = false,
+  onOpenShopDrawer,
+  onNotify,
+}) => {
+  const [sourceTab, setSourceTab] = useState<PrintSourceTab>('modules');
+  const [filterStage, setFilterStage] = useState<StageId>(activeStageId);
+  const [filterDocModule, setFilterDocModule] = useState<DocModuleId>('M01');
+  const [filterKitId, setFilterKitId] = useState<KitId>(activeKitId);
+
+  // Store any parent-varied question handed over directly from Math Lab
+  const [variationMap, setVariationMap] = useState<Record<string, StructuredQuestion>>({});
+
+  // Default select first 2 questions of current stage + M01 so preview is immediately rich
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => {
+    const initialQs = questions
+      .filter((q) => q.enabled !== false && q.stage === activeStageId && q.module_id === 'M01')
+      .slice(0, 2)
+      .map((q) => `q::${q.question_id}`);
+    return initialQs.length > 0 ? initialQs : [CHALLENGES_BY_KIT[activeKitId][0].id];
+  });
+
+  // Paper & visual settings (Default: strict 1:1 true-scale + light parent setup guide ON)
+  const [paperMode, setPaperMode] = useState<PaperPackingMode>('a4-true-1to1');
+  const [printTheme, setPrintTheme] = useState<PrintColorTheme>('color');
+  const [showParentSetupGuide, setShowParentSetupGuide] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
+  const [showHints, setShowHints] = useState(false);
+
+  const [previewPageIdx, setPreviewPageIdx] = useState(0);
+  const [showSelectedPanel, setShowSelectedPanel] = useState(false);
+
+  // Consume external jump-to-print for geometric challenge or custom sandbox card
+  useEffect(() => {
+    if (!preselectedCardId) return;
+    const isCustom = customCards.some((c) => c.id === preselectedCardId);
+    if (isCustom) {
+      setSourceTab('custom');
+      setSelectedIds([preselectedCardId]);
+      setPreviewPageIdx(0);
+    } else {
+      const ch = getAllChallenges().find((c) => c.id === preselectedCardId);
+      if (ch) {
+        setSourceTab('official');
+        setFilterKitId(ch.kitId);
+        setSelectedIds([ch.id]);
+        setPreviewPageIdx(0);
+      }
+    }
+    onConsumePreselect();
+  }, [preselectedCardId, customCards, onConsumePreselect]);
+
+  // Consume external jump-to-print for a structured question (including parent-tweaked parameter variation!)
+  useEffect(() => {
+    if (!preselectedQuestion) return;
+    const varId = `var::${preselectedQuestion.question_id}::${Date.now()}`;
+    setVariationMap((prev) => ({ ...prev, [varId]: preselectedQuestion }));
+    setSourceTab('modules');
+    setFilterStage(preselectedQuestion.stage);
+    setFilterDocModule(preselectedQuestion.module_id);
+    setSelectedIds([varId]);
+    setPreviewPageIdx(0);
+    onConsumePreselectedQuestion();
+  }, [preselectedQuestion, onConsumePreselectedQuestion]);
+
+  const enabledQuestions = useMemo(
+    () => questions.filter((q) => q.enabled !== false),
+    [questions],
+  );
+
+  const allItemsMap = useMemo(() => {
+    const map = new Map<string, PrintableItem>();
+    enabledQuestions.forEach((q) => {
+      const item = toPrintableQuestion(q);
+      map.set(item.id, item);
+    });
+    Object.entries(variationMap).forEach(([varId, q]) => {
+      map.set(varId, toPrintableQuestion({ ...q, title: `${q.title}（家长调参版）` }, varId));
+    });
+    getAllChallenges().forEach((c) => map.set(c.id, toPrintableChallenge(c)));
+    customCards.forEach((c) => map.set(c.id, toPrintableCustom(c)));
+    return map;
+  }, [enabledQuestions, variationMap, customCards]);
+
+  const moduleStageQuestions = useMemo(
+    () =>
+      enabledQuestions
+        .filter((q) => q.stage === filterStage && q.module_id === filterDocModule)
+        .map((q) => toPrintableQuestion(q)),
+    [enabledQuestions, filterStage, filterDocModule],
+  );
+
+  const allStageQuestions = useMemo(
+    () => enabledQuestions.filter((q) => q.stage === filterStage).map((q) => toPrintableQuestion(q)),
+    [enabledQuestions, filterStage],
+  );
+
+  const kitChallenges = useMemo(
+    () => (CHALLENGES_BY_KIT[filterKitId] || []).map(toPrintableChallenge),
+    [filterKitId],
+  );
+
+  const customItems = useMemo(() => customCards.map(toPrintableCustom), [customCards]);
+
+  const selectedItems = useMemo(
+    () =>
+      selectedIds
+        .map((id) => allItemsMap.get(id))
+        .filter((x): x is PrintableItem => Boolean(x)),
+    [selectedIds, allItemsMap],
+  );
+
+  const printSheets = useMemo(
+    () => packItemsIntoSheets(selectedItems, paperMode),
+    [selectedItems, paperMode],
+  );
+
+  const itemPageMap = useMemo(() => {
+    const map = new Map<string, number>();
+    printSheets.forEach((sheet, pageIdx) => {
+      sheet.rows.forEach((row) => {
+        row.items.forEach((it) => map.set(it.id, pageIdx));
+      });
+    });
+    return map;
+  }, [printSheets]);
+
+  useEffect(() => {
+    if (printSheets.length === 0) {
+      setPreviewPageIdx(0);
+    } else if (previewPageIdx >= printSheets.length) {
+      setPreviewPageIdx(printSheets.length - 1);
+    }
+  }, [printSheets.length, previewPageIdx]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const allModuleSelected =
+    moduleStageQuestions.length > 0 &&
+    moduleStageQuestions.every((item) => selectedIds.includes(item.id));
+
+  const handleToggleSelectModule = () => {
+    const ids = moduleStageQuestions.map((i) => i.id);
+    if (allModuleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      onNotify(`已取消勾选 ${filterStage} ${DOC_MODULE_NAMES[filterDocModule]} 垫板`);
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+      onNotify(
+        `已全选 ${filterStage} · ${DOC_MODULE_NAMES[filterDocModule]}（${ids.length} 张实物垫板）`,
+        'success',
+      );
+    }
+  };
+
+  const allStageSelected =
+    allStageQuestions.length > 0 &&
+    allStageQuestions.every((item) => selectedIds.includes(item.id));
+
+  const handleToggleSelectWholeStage = () => {
+    const ids = allStageQuestions.map((i) => i.id);
+    if (allStageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      onNotify(`已取消勾选 ${filterStage} 全部模块`);
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+      onNotify(`已一键全选 ${filterStage} 全部六大模块（${ids.length} 张垫板）`, 'success');
+    }
+  };
+
+  const allKitSelected =
+    kitChallenges.length > 0 && kitChallenges.every((c) => selectedIds.includes(c.id));
+
+  const handleToggleSelectKit = () => {
+    const kitIds = kitChallenges.map((c) => c.id);
+    if (allKitSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !kitIds.includes(id)));
+      onNotify('已取消勾选当前套装的拼搭底图');
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...kitIds])));
+      onNotify(`已全选当前套装 ${kitIds.length} 张几何拼搭卡`, 'success');
+    }
+  };
+
+  const allCustomSelected =
+    customItems.length > 0 && customItems.every((c) => selectedIds.includes(c.id));
+
+  const handleToggleSelectCustom = () => {
+    const cIds = customItems.map((c) => c.id);
+    if (allCustomSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !cIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...cIds])));
+    }
+  };
+
+  const handleClearAllSelected = () => {
+    setSelectedIds([]);
+    setPreviewPageIdx(0);
+    onNotify('已清空全部已选垫板');
+  };
+
+  const handleExportPrint = () => {
+    if (selectedItems.length === 0) {
+      onNotify('请先在左侧勾选至少 1 张实物垫板或拼搭底图，再导出打印', 'warn');
+      return;
+    }
+    window.print();
+  };
+
+  const currentPreviewSheet = printSheets[previewPageIdx] || null;
+  const printOpts: PrintSvgOptions = { showGrid, showHints, theme: printTheme };
+  const isColor = printTheme === 'color';
+  const paperLabel =
+    paperMode === 'a5-single'
+      ? 'A5 单卡 1:1'
+      : paperMode === 'a4-compact'
+      ? 'A4 紧凑省纸'
+      : 'A4 严格 1:1 实寸';
+
+  return (
+    <>
+      <style>
+        {paperMode === 'a5-single'
+          ? `@media print { @page { size: A5 landscape; margin: 0; } }`
+          : `@media print { @page { size: A4 portrait; margin: 0; } }`}
+      </style>
+
+      {/* ==================== SCREEN INTERFACE ==================== */}
+      <div className="no-print space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#2D2118] tracking-tight">
+              六大模块 · 1:1 实物操作垫板打印中心
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6B5B4E] mt-1">
+              覆盖全部 6 大数学模块与 4 个成长阶段，仅印出空白盘子、3×3cm 坐标格、规律槽位与 1:1 测量轨道，让孩子始终搭配真实 3cm 原木积木动手玩耍。
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={selectedItems.length === 0}
+            onClick={handleExportPrint}
+            className={`px-5 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+              selectedItems.length === 0
+                ? 'bg-[#DED6C9] text-[#8E8173] cursor-not-allowed'
+                : 'bg-[#E85334] hover:bg-[#D14225] text-white shadow-xs'
+            }`}
+          >
+            <Printer className="w-4 h-4" />
+            <span>
+              导出打印文件
+              {printSheets.length > 0
+                ? `（共 ${printSheets.length} 页 ${paperMode === 'a5-single' ? 'A5' : 'A4'}）`
+                : ''}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column: Stage × Module Picker & Print Settings */}
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-[#E6DFD3] p-4 space-y-4">
+            {/* Source Switcher + Selected Queue Trigger */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-[#ECE5D9] overflow-x-auto max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setSourceTab('modules')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors ${
+                    sourceTab === 'modules'
+                      ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                      : 'text-[#6B5B4E] font-medium'
+                  }`}
+                >
+                  六大模块垫板（{enabledQuestions.length}）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceTab('official')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors ${
+                    sourceTab === 'official'
+                      ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                      : 'text-[#6B5B4E] font-medium'
+                  }`}
+                >
+                  拼搭轮廓（{getAllChallenges().length}）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceTab('custom')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors ${
+                    sourceTab === 'custom'
+                      ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                      : 'text-[#6B5B4E] font-medium'
+                  }`}
+                >
+                  自创（{customItems.length}）
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowSelectedPanel((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                  selectedItems.length > 0
+                    ? 'bg-[#FEF3F0] border-[#F6D0C5] text-[#C43C20]'
+                    : 'bg-[#FAF8F5] border-[#E6DFD3] text-[#6B5B4E]'
+                }`}
+              >
+                <span className="font-mono tabular-nums">已选 {selectedItems.length} 张</span>
+                {showSelectedPanel ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {/* Selected Queue Drawer */}
+            {showSelectedPanel && (
+              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E6DFD3] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-[#2D2118]">已选清单（点卡片跳转对应页）</span>
+                  {selectedItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAllSelected}
+                      className="text-[11px] font-semibold text-[#C43C20] hover:underline"
+                    >
+                      全部清空
+                    </button>
+                  )}
+                </div>
+
+                {selectedItems.length === 0 ? (
+                  <p className="text-xs text-[#8A7B6B] py-2 text-center">当前暂未勾选任何垫板</p>
+                ) : (
+                  <div className="max-h-[168px] overflow-y-auto space-y-1.5 pr-0.5">
+                    {selectedItems.map((it) => {
+                      const pageOfItem = itemPageMap.get(it.id) ?? 0;
+                      return (
+                        <div
+                          key={it.id}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE2D6] flex items-center justify-between gap-2 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPageIdx(pageOfItem)}
+                            className="flex-1 text-left min-w-0 hover:text-[#E85334] transition-colors"
+                          >
+                            <div className="font-semibold text-[#2D2118] truncate">{it.title}</div>
+                            <div className="text-[10px] font-mono tabular-nums text-[#6B5B4E]">
+                              第 {pageOfItem + 1} 页 · {it.moduleTag} · {it.levelTag}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`移除 ${it.title}`}
+                            onClick={() => toggleSelect(it.id)}
+                            className="w-7 h-7 rounded-md hover:bg-[#FEF3F0] text-[#8A7B6B] hover:text-[#C43C20] flex items-center justify-center shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Source Tab 1: Six Modules × Four Stages Physical Manipulative Mats */}
+            {sourceTab === 'modules' && (
+              <div className="space-y-3">
+                {/* Stage Selector Row */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {DEVELOPMENTAL_STAGES.map((st) => {
+                    const active = filterStage === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setFilterStage(st.id)}
+                        className={`px-2 py-2 rounded-xl border text-center transition-colors ${
+                          active
+                            ? 'bg-[#2D2118] text-white border-[#2D2118]'
+                            : 'bg-[#FAF8F5] text-[#5E4E41] border-[#E6DFD3] hover:bg-white'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">{st.id}</div>
+                        <div
+                          className={`text-[10px] truncate ${
+                            active ? 'text-[#E8DFD2]' : 'text-[#8A7968]'
+                          }`}
+                        >
+                          {st.name}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 6 Module Filter Grid */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {MATH_MODULES.map((mod) => {
+                    const docId = SHORT_MODULE_TO_DOC[mod.id];
+                    const active = filterDocModule === docId;
+                    const countInMod = enabledQuestions.filter(
+                      (q) => q.stage === filterStage && q.module_id === docId,
+                    ).length;
+                    const pickedInMod = enabledQuestions.filter(
+                      (q) =>
+                        q.stage === filterStage &&
+                        q.module_id === docId &&
+                        selectedIds.includes(`q::${q.question_id}`),
+                    ).length;
+                    return (
+                      <button
+                        key={docId}
+                        type="button"
+                        onClick={() => setFilterDocModule(docId)}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition-colors ${
+                          active
+                            ? 'bg-[#FEF3F0] border-[#E85334] text-[#C43C20]'
+                            : 'bg-white border-[#E6DFD3] text-[#5E4E41] hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="truncate">{mod.name}</span>
+                          <span className="font-mono tabular-nums text-[10px] opacity-80">
+                            {pickedInMod > 0 ? `${pickedInMod}/${countInMod}` : countInMod}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Batch Selection Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B5B4E]">
+                  <span className="font-semibold text-[#2D2118]">
+                    {filterStage} · {DOC_MODULE_NAMES[filterDocModule]}（{moduleStageQuestions.length} 题）
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectModule}
+                      className={`font-semibold hover:underline ${
+                        allModuleSelected ? 'text-[#C43C20]' : 'text-[#2F6B55]'
+                      }`}
+                    >
+                      {allModuleSelected ? '取消本模块' : '全选本模块'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectWholeStage}
+                      className={`font-semibold hover:underline ${
+                        allStageSelected ? 'text-[#C43C20]' : 'text-[#5E4E41]'
+                      }`}
+                    >
+                      {allStageSelected ? `取消 ${filterStage}` : `全选 ${filterStage}(${allStageQuestions.length})`}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Question Mats List */}
+                <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-1">
+                  {moduleStageQuestions.map((item, idx) => {
+                    const checked = selectedIds.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleSelect(item.id)}
+                        className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                          checked
+                            ? 'bg-[#FEF6F3] border-[#E85334]'
+                            : 'bg-[#FAF8F5] border-[#E6DFD3] hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#2D2118] truncate">
+                            {idx + 1}. {item.title}
+                          </div>
+                          <div className="text-[11px] text-[#6B5B4E] mt-0.5 truncate">
+                            {item.matTypeLabel} · 需配实物积木
+                          </div>
+                        </div>
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                            checked
+                              ? 'bg-[#E85334] border-[#E85334] text-white'
+                              : 'bg-white border-[#CFC5B6]'
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Source Tab 2: Official Geometric Outlines */}
+            {sourceTab === 'official' && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {KITS.map((kit) => (
+                    <button
+                      key={kit.id}
+                      type="button"
+                      onClick={() => setFilterKitId(kit.id)}
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+                        filterKitId === kit.id
+                          ? 'bg-[#2D2118] text-white border-[#2D2118] font-semibold'
+                          : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
+                      }`}
+                    >
+                      {kit.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-[#6B5B4E]">
+                  <span>1:1 几何实木拼搭轮廓卡</span>
+                  <button
+                    type="button"
+                    onClick={handleToggleSelectKit}
+                    className={`font-semibold hover:underline whitespace-nowrap ${
+                      allKitSelected ? 'text-[#C43C20]' : 'text-[#2F6B55]'
+                    }`}
+                  >
+                    {allKitSelected ? '取消全选本套' : '全选本套拼搭卡'}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-[290px] overflow-y-auto pr-1">
+                  {kitChallenges.map((item, idx) => {
+                    const checked = selectedIds.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleSelect(item.id)}
+                        className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                          checked
+                            ? 'bg-[#FEF6F3] border-[#E85334]'
+                            : 'bg-[#FAF8F5] border-[#E6DFD3] hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#2D2118] truncate">
+                            {idx + 1}. {item.title}
+                          </div>
+                          <div className="text-[11px] text-[#6B5B4E] mt-0.5 font-mono tabular-nums">
+                            {item.ageTag} · {item.targetU}u · {(item.bounds.w * UNIT_CM).toFixed(0)}×
+                            {(item.bounds.h * UNIT_CM).toFixed(0)}cm
+                          </div>
+                        </div>
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                            checked
+                              ? 'bg-[#E85334] border-[#E85334] text-white'
+                              : 'bg-white border-[#CFC5B6]'
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Source Tab 3: Custom Sandbox Outlines */}
+            {sourceTab === 'custom' && (
+              <div className="space-y-2.5">
+                {customItems.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-[#FAF8F5] border border-dashed border-[#DFD5C5] text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-[#2D2118]">还没有自创拼搭底图</p>
+                    <p className="text-xs text-[#6B5B4E]">
+                      去「自由拼搭」自由拼出图案，点击「生成 1:1 打印卡」即可保存并在这里排版导出。
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs text-[#6B5B4E]">
+                      <span>已保存的自创底图</span>
+                      <button
+                        type="button"
+                        onClick={handleToggleSelectCustom}
+                        className={`font-semibold hover:underline ${
+                          allCustomSelected ? 'text-[#C43C20]' : 'text-[#2F6B55]'
+                        }`}
+                      >
+                        {allCustomSelected ? '取消全选' : '全选自创'}
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 max-h-[290px] overflow-y-auto pr-1">
+                      {customItems.map((item) => {
+                        const checked = selectedIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                              checked ? 'bg-[#FEF6F3] border-[#E85334]' : 'bg-[#FAF8F5] border-[#E6DFD3]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleSelect(item.id)}
+                              className="flex-1 text-left min-w-0"
+                            >
+                              <div className="text-xs font-bold text-[#2D2118] truncate">{item.title}</div>
+                              <div className="text-[11px] text-[#6B5B4E] mt-0.5 font-mono tabular-nums">
+                                {item.levelTag} · {item.targetU}u · {(item.bounds.w * UNIT_CM).toFixed(0)}×
+                                {(item.bounds.h * UNIT_CM).toFixed(0)}cm
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                aria-label="删除自创底图"
+                                onClick={() => {
+                                  setSelectedIds((prev) => prev.filter((x) => x !== item.id));
+                                  onDeleteCustomCard(item.id);
+                                }}
+                                className="min-w-[32px] min-h-[32px] rounded-lg hover:bg-[#FDF2EE] text-[#A24E37] flex items-center justify-center"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleSelect(item.id)}
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center ${
+                                  checked
+                                    ? 'bg-[#E85334] border-[#E85334] text-white'
+                                    : 'bg-white border-[#CFC5B6]'
+                                }`}
+                              >
+                                {checked && <Check className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Layout Scale, Color & Parent Setup Guide Toggles */}
+            <div className="pt-3 border-t border-[#EFE9DF] space-y-3.5">
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2D2118]">
+                  <Scissors className="w-3.5 h-3.5 text-[#6B5B4E]" />
+                  纸面比例与排版模式
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['a4-true-1to1', '1:1 实寸垫板', '默认 · 3cm 严格对齐'],
+                      ['a4-compact', '紧凑省纸排版', 'A4 每页拼 4 卡'],
+                      ['a5-single', 'A5 纸直打', '1 卡 1 张 A5 实寸'],
+                    ] as [PaperPackingMode, string, string][]
+                  ).map(([m, title, sub]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setPaperMode(m);
+                        setPreviewPageIdx(0);
+                      }}
+                      className={`p-2 rounded-xl border text-left transition-colors ${
+                        paperMode === m
+                          ? 'bg-[#2D2118] text-white border-[#2D2118]'
+                          : 'bg-[#FAF8F5] text-[#2D2118] border-[#E6DFD3] hover:bg-white'
+                      }`}
+                    >
+                      <div className="text-xs font-bold leading-tight">{title}</div>
+                      <div
+                        className={`text-[10px] mt-0.5 ${
+                          paperMode === m ? 'text-[#E8DFD2]' : 'text-[#6B5B4E]'
+                        }`}
+                      >
+                        {sub}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2D2118]">
+                  <Palette className="w-3.5 h-3.5 text-[#6B5B4E]" />
+                  打印色彩
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPrintTheme('color')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                      printTheme === 'color'
+                        ? 'bg-[#FEF3F0] text-[#C43C20] border-[#E85334]'
+                        : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
+                    }`}
+                  >
+                    暖色清晰版
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintTheme('bw')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                      printTheme === 'bw'
+                        ? 'bg-[#2D2118] text-white border-[#2D2118]'
+                        : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
+                    }`}
+                  >
+                    黑白省墨版
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-xs text-[#2D2118] pt-1">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2D2118] mb-1">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#6B5B4E]" />
+                  纸面辅助设置
+                </div>
+                <label className="flex items-center justify-between cursor-pointer py-1">
+                  <span>在底图边缘印出浅色「家长摆题指引」</span>
+                  <input
+                    type="checkbox"
+                    checked={showParentSetupGuide}
+                    onChange={(e) => setShowParentSetupGuide(e.target.checked)}
+                    className="w-4 h-4 accent-[#E85334]"
+                  />
+                </label>
+                {sourceTab !== 'modules' && (
+                  <>
+                    <label className="flex items-center justify-between cursor-pointer py-1">
+                      <span>拼搭底图保留 3cm 对齐网格线</span>
+                      <input
+                        type="checkbox"
+                        checked={showGrid}
+                        onChange={(e) => setShowGrid(e.target.checked)}
+                        className="w-4 h-4 accent-[#E85334]"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between cursor-pointer py-1">
+                      <span>拼搭底图印出内部虚线分割提示</span>
+                      <input
+                        type="checkbox"
+                        checked={showHints}
+                        onChange={(e) => setShowHints(e.target.checked)}
+                        className="w-4 h-4 accent-[#E85334]"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Live Paginated Paper Preview */}
+          <div className="lg:col-span-7 bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] p-4 sm:p-6 flex flex-col items-center gap-4">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-[#5E4E41]">
+                <span className="font-bold text-[#2D2118]">{paperLabel}成品预览</span>
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <span>{showParentSetupGuide ? '含边缘家长摆题指引' : '纯空白宝宝操作垫'}</span>
+              </div>
+
+              {printSheets.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-[#E6DFD3]">
+                  <button
+                    type="button"
+                    aria-label="上一页"
+                    disabled={previewPageIdx <= 0}
+                    onClick={() => setPreviewPageIdx((p) => Math.max(0, p - 1))}
+                    className="w-7 h-7 rounded-lg hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center text-[#2D2118]"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-mono tabular-nums font-bold text-[#2D2118] px-1.5">
+                    第 {previewPageIdx + 1} / {printSheets.length} 页
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="下一页"
+                    disabled={previewPageIdx >= printSheets.length - 1}
+                    onClick={() => setPreviewPageIdx((p) => Math.min(printSheets.length - 1, p + 1))}
+                    className="w-7 h-7 rounded-lg hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center text-[#2D2118]"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {printSheets.length > 1 && (
+              <div className="w-full flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5">
+                {printSheets.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPreviewPageIdx(idx)}
+                    className={`shrink-0 min-w-[30px] h-7 px-2 rounded-lg text-xs font-mono tabular-nums border transition-colors ${
+                      previewPageIdx === idx
+                        ? 'bg-[#E85334] text-white border-[#E85334] font-bold'
+                        : 'bg-white text-[#6B5B4E] border-[#E6DFD3] hover:text-[#2D2118]'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Simulated Physical Paper Preview */}
+            <div
+              className={`w-full bg-white rounded-lg border border-[#DCD4C8] shadow-[0_8px_24px_rgba(45,33,24,0.08)] flex flex-col justify-between transition-all ${
+                paperMode === 'a5-single'
+                  ? 'max-w-[560px] aspect-[210/148] p-4 sm:p-5'
+                  : 'max-w-[490px] aspect-[210/297] p-4 sm:p-5'
+              }`}
+            >
+              {!currentPreviewSheet ? (
+                <div className="m-auto text-center space-y-1.5 px-4">
+                  <p className="text-sm font-bold text-[#2D2118]">暂未选择打印卡片</p>
+                  <p className="text-xs text-[#8A7B6B]">
+                    请在左侧按阶段与模块勾选实物垫板，系统会自动按 1:1 实寸排好版面。
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 flex flex-col justify-between gap-2.5 min-h-0">
+                    {currentPreviewSheet.rows.map((row, rIdx) => (
+                      <div
+                        key={rIdx}
+                        className={`flex-1 min-h-0 flex flex-col ${
+                          rIdx > 0 ? 'pt-2.5 border-t border-dashed border-[#CFC6BA]' : ''
+                        }`}
+                      >
+                        {row.kind === 'pair' ? (
+                          <div className="flex-1 grid grid-cols-2 divide-x divide-dashed divide-[#CFC6BA] min-h-0">
+                            {row.items.map((item, cIdx) => (
+                              <div
+                                key={item.id}
+                                className={`flex flex-col justify-between min-h-0 ${
+                                  cIdx === 0 ? 'pr-2.5' : 'pl-2.5'
+                                }`}
+                              >
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center justify-between gap-1 text-[8.5px]">
+                                    <span className={`font-bold truncate ${isColor ? 'text-[#E85334]' : 'text-[#4A443E]'}`}>
+                                      {item.moduleTag} · {item.ageTag}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10.5px] font-extrabold text-[#1A1410] truncate">
+                                    {item.title}
+                                  </div>
+                                </div>
+
+                                <div className="my-auto py-1 flex items-center justify-center overflow-hidden">
+                                  {item.kind === 'question' && item.question ? (
+                                    <ManipulativePrintMatSvg
+                                      question={item.question}
+                                      theme={printTheme}
+                                      renderMode="screen-preview"
+                                    />
+                                  ) : (
+                                    <CleanOutlineSvg
+                                      item={item}
+                                      options={printOpts}
+                                      scalePxPerU={24}
+                                      maxWidthU={2.8}
+                                    />
+                                  )}
+                                </div>
+
+                                {showParentSetupGuide && (
+                                  <p className="text-[8px] text-[#8A7968] leading-tight line-clamp-2 pt-1 border-t border-[#F0EAE2]">
+                                    {item.parentSetupGuide}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          row.items.map((item) => (
+                            <div key={item.id} className="flex-1 flex flex-col justify-between min-h-0">
+                              <div className="space-y-0.5">
+                                <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                                  <span className={`font-bold ${isColor ? 'text-[#E85334]' : 'text-[#4A443E]'}`}>
+                                    抱抱羊 · {item.moduleTag} · {item.ageTag}
+                                  </span>
+                                  <span className="font-mono text-[#6B5B4E]">{item.levelTag}</span>
+                                </div>
+                                <h3 className="text-xs sm:text-[13px] font-extrabold text-[#1A1410]">
+                                  {item.title}
+                                </h3>
+                                <p className="text-[10px] text-[#4A4036] leading-snug line-clamp-2">
+                                  {item.desc}
+                                </p>
+                              </div>
+
+                              <div className="my-auto py-1.5 flex items-center justify-center overflow-hidden">
+                                {item.kind === 'question' && item.question ? (
+                                  <ManipulativePrintMatSvg
+                                    question={item.question}
+                                    theme={printTheme}
+                                    renderMode="screen-preview"
+                                  />
+                                ) : (
+                                  <CleanOutlineSvg
+                                    item={item}
+                                    options={printOpts}
+                                    scalePxPerU={paperMode === 'a5-single' ? 36 : 28}
+                                    maxWidthU={6.0}
+                                  />
+                                )}
+                              </div>
+
+                              {showParentSetupGuide && (
+                                <div className="text-[9px] text-[#7A6B5D] bg-[#FAF8F5] px-2.5 py-1.5 rounded-md leading-snug border border-[#EFE9DF]">
+                                  <div>{item.parentSetupGuide}</div>
+                                </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Calibration Footer */}
+                  <div className="pt-2 mt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={`w-6 h-6 border flex items-center justify-center text-[7px] font-mono ${
+                          isColor ? 'border-[#E85334] text-[#C43C20]' : 'border-[#1A1410] text-[#1A1410]'
+                        }`}
+                      >
+                        3cm
+                      </div>
+                      <span className="text-[9px] text-[#6B5B4E]">
+                        {paperMode === 'a4-compact'
+                          ? '紧凑省纸排版（适合放桌上摆实物练习）'
+                          : '1:1 实寸校验框（1u = 30mm · 打印请选 100% 实际大小）'}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="w-full max-w-[560px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B5B4E]">
+              <span>打印提示：使用 1:1 实寸垫板时，请在打印机对话框选择「缩放：实际大小 / 100%」。</span>
+              {shopEnabled && (
+                <button
+                  type="button"
+                  onClick={() => onOpenShopDrawer(filterKitId)}
+                  className="font-semibold text-[#2D2118] hover:text-[#E85334] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#E85334]" />
+                  选购 3cm 实木积木 →
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ==================== TRUE 1:1 PHYSICAL PRINT DOM (visible ONLY in @media print) ==================== */}
+      <div className="print-only-sheet-root">
+        {printSheets.map((sheet, pIdx) => {
+          const isA5 = sheet.paper === 'a5';
+          const pageW = '210mm';
+          const pageH = isA5 ? '147.5mm' : '296mm';
+          const pagePad = isA5 ? '7mm 10mm' : '8mm 10mm';
+
+          return (
+            <div
+              key={`sheet-${pIdx}`}
+              className="print-sheet-page"
+              style={{
+                width: pageW,
+                height: pageH,
+                padding: pagePad,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                boxSizing: 'border-box',
+              }}
+            >
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  minHeight: 0,
+                }}
+              >
+                {sheet.rows.map((row, rIdx) => (
+                  <div
+                    key={rIdx}
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      borderTop: rIdx > 0 ? '0.35mm dashed #B8B0A6' : undefined,
+                      paddingTop: rIdx > 0 ? '3.5mm' : undefined,
+                      marginTop: rIdx > 0 ? '3.5mm' : undefined,
+                      minHeight: 0,
+                    }}
+                  >
+                    {row.kind === 'pair' ? (
+                      <div
+                        style={{
+                          flex: 1,
+                          display: 'grid',
+                          gridTemplateColumns: '1fr 1fr',
+                          minHeight: 0,
+                        }}
+                      >
+                        {row.items.map((item, cIdx) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              borderLeft: cIdx > 0 ? '0.35mm dashed #B8B0A6' : undefined,
+                              paddingLeft: cIdx > 0 ? '4mm' : undefined,
+                              paddingRight: cIdx === 0 ? '4mm' : undefined,
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <div>
+                              <div
+                                style={{
+                                  fontSize: '7pt',
+                                  color: isColor ? '#E85334' : '#4A443E',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                抱抱羊 · {item.moduleTag} · {item.ageTag}
+                              </div>
+                              <div style={{ fontSize: '10pt', fontWeight: 800, color: '#1A1410', marginTop: '0.6mm' }}>
+                                {item.title}
+                              </div>
+                              <div style={{ fontSize: '7.5pt', color: '#4A4036', marginTop: '0.5mm', lineHeight: 1.3 }}>
+                                {item.desc}
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
+                                flex: 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {item.kind === 'question' && item.question ? (
+                                <ManipulativePrintMatSvg
+                                  question={item.question}
+                                  theme={printTheme}
+                                  renderMode="compact-print"
+                                  compactScale={0.48}
+                                />
+                              ) : (
+                                <CleanOutlineSvg item={item} options={printOpts} maxWidthU={2.8} />
+                              )}
+                            </div>
+
+                            {showParentSetupGuide && (
+                              <div
+                                style={{
+                                  fontSize: '6.8pt',
+                                  color: '#7A6F64',
+                                  lineHeight: 1.3,
+                                  borderTop: '0.2mm solid #ECE6DE',
+                                  paddingTop: '1.2mm',
+                                }}
+                              >
+                                {item.parentSetupGuide}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      row.items.map((item) => (
+                        <div
+                          key={item.id}
+                          style={{
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            minHeight: 0,
+                          }}
+                        >
+                          <div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'baseline',
+                                gap: '3mm',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: '8pt',
+                                  fontWeight: 700,
+                                  color: isColor ? '#E85334' : '#4A443E',
+                                }}
+                              >
+                                抱抱羊 · {item.moduleTag} · {item.ageTag}
+                              </div>
+                              <div style={{ fontSize: '7.5pt', color: '#6B5B4E' }}>{item.levelTag}</div>
+                            </div>
+                            <div style={{ fontSize: '12pt', fontWeight: 800, color: '#1A1410', marginTop: '0.8mm' }}>
+                              {item.title}
+                            </div>
+                            <div style={{ fontSize: '8.5pt', color: '#4A4036', marginTop: '0.6mm', lineHeight: 1.35 }}>
+                              {item.desc}
+                            </div>
+                          </div>
+
+                          <div
+                            style={{
+                              flex: 1,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {item.kind === 'question' && item.question ? (
+                              <ManipulativePrintMatSvg
+                                question={item.question}
+                                theme={printTheme}
+                                renderMode="true-1to1"
+                              />
+                            ) : (
+                              <CleanOutlineSvg item={item} options={printOpts} maxWidthU={6.0} />
+                            )}
+                          </div>
+
+                          {showParentSetupGuide && (
+                            <div
+                              style={{
+                                fontSize: '7.5pt',
+                                color: '#786D63',
+                                background: isColor ? '#FAF8F5' : '#F6F5F3',
+                                padding: '1.6mm 2.6mm',
+                                borderRadius: '1.2mm',
+                                border: '0.2mm solid #EAE2D6',
+                                lineHeight: 1.35,
+                              }}
+                            >
+                              {item.parentSetupGuide}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Exact 30mm x 30mm Physical Calibration Footer */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderTop: '0.25mm solid #DCD6CE',
+                  paddingTop: '2mm',
+                  marginTop: '2mm',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '2.6mm' }}>
+                  {paperMode !== 'a4-compact' && (
+                    <div
+                      style={{
+                        width: '30mm',
+                        height: '30mm',
+                        border: `0.45mm solid ${isColor ? '#E85334' : '#1A1410'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '7.5pt',
+                        fontFamily: 'JetBrains Mono, monospace',
+                        color: isColor ? '#C43C20' : '#1A1410',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      3×3cm
+                    </div>
+                  )}
+                  <div style={{ fontSize: '7.5pt', color: '#5C5248', lineHeight: 1.4 }}>
+                    <div>
+                      抱抱羊·数感启蒙 · 六大模块实物操作垫板 · 第 {pIdx + 1}/{printSheets.length} 页
+                    </div>
+                    <div>
+                      {paperMode === 'a4-compact'
+                        ? '紧凑省纸排版 · 请配合 3cm 实体原木积木在纸上动手摆题'
+                        : '1:1 实寸比例（1u = 30mm）· 打印请选「100% 实际大小」，放上 1u 实体方块重合即精准'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+};

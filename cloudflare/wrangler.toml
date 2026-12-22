@@ -1,0 +1,14 @@
+name = "baobaoyang-math-api"
+main = "worker.ts"
+compatibility_date = "2025-02-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "baobaoyang-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+# Comma-separated allowed frontend origins for CORS (e.g. "https://your-domain.pages.dev")
+ALLOWED_ORIGINS = ""
+# Optional preset admin username (set ADMIN_PASSCODE & SESSION_SECRET via `wrangler secret put`)
+ADMIN_USERNAME = "admin"

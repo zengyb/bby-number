@@ -1,0 +1,3831 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>木理 ModuWood · 原木数感积木交互方案台</title>
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入 Three.js r128 用于 3D 原木立体预览 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- 引入 Google Fonts: Inter 与等宽数字字体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+
+  <script>
+    // 配置原木极简美学色盘与字体
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'PingFang SC', 'Microsoft YaHei', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            linen: '#FAF7F2',
+            parchment: '#F3EDE3',
+            walnut: '#4A3321',
+            timber: '#6E4E34',
+            beech: '#E6C491',
+            maple: '#F0DEC0',
+            cherry: '#D4925E',
+            sage: '#4F7768',
+            terracotta: '#C87645'
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* 全局平滑滚动与触控优化 */
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #FAF7F2;
+      color: #3A2A1D;
+      overflow-x: hidden;
+    }
+
+    /* 细腻的原木托盘木纹底纹 */
+    .wood-frame-surface {
+      background:
+        repeating-linear-gradient(
+          92deg,
+          rgba(164, 122, 74, 0.04) 0px,
+          rgba(164, 122, 74, 0.04) 2px,
+          transparent 2px,
+          transparent 9px
+        ),
+        linear-gradient(145deg, #EADAC3 0%, #DFC8A8 50%, #D4BA96 100%);
+      box-shadow:
+        inset 0 2px 6px rgba(255, 255, 255, 0.55),
+        inset 0 -3px 8px rgba(96, 62, 30, 0.18),
+        0 14px 30px rgba(74, 51, 33, 0.12);
+    }
+
+    /* 托盘内槽阴影 */
+    .tray-recess {
+      background: #F6F0E6;
+      box-shadow:
+        inset 0 3px 10px rgba(74, 51, 33, 0.18),
+        inset 0 0 0 1px rgba(120, 86, 52, 0.18);
+    }
+
+    /* 选中积木的柔和呼吸边框 */
+    @keyframes pulseStroke {
+      0%, 100% { stroke-opacity: 1; }
+      50% { stroke-opacity: 0.45; }
+    }
+    .piece-selected-ring {
+      animation: pulseStroke 1.5s ease-in-out infinite;
+    }
+
+    /* 提示气泡动画 */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-enter {
+      animation: fadeSlideUp 0.25s ease-out forwards;
+    }
+
+    /* Pad 1:1 实体垫板哑光纸纹背景（降低强光反光，适合直接叠放原木积木） */
+    .pad-matte-surface {
+      background-color: #F7F3EB;
+      background-image: radial-gradient(#DED3C3 0.75px, transparent 0.75px);
+      background-size: 20px 20px;
+    }
+
+    /* 校准候选项微动效 */
+    .calib-option {
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .calib-option:hover {
+      transform: translateY(-2px);
+    }
+
+    /* 触控拖拽时禁止默认滚动 */
+    #tray-svg {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #three-canvas-wrap {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 美化细滚动条 */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D6C7B2;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #B9A489;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-[#E6C491]/50 selection:text-walnut">
+
+  <!-- ==================== 顶部导航栏 ==================== -->
+  <header class="sticky top-0 z-30 bg-linen/92 backdrop-blur-md border-b border-[#E7DCCB]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <!-- 品牌标识 -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D9B17A] to-[#8E6243] flex items-center justify-center shadow-sm shrink-0">
+          <!-- 原木斜切立方图标 -->
+          <svg viewBox="0 0 28 28" class="w-6 h-6" fill="none">
+            <rect x="4" y="4" width="20" height="20" rx="3" fill="#F3E2C5" stroke="#4A3321" stroke-width="1.8" />
+            <line x1="4" y1="24" x2="24" y2="4" stroke="#4A3321" stroke-width="1.6" />
+            <polygon points="4,4 24,4 4,24" fill="#D59460" fill-opacity="0.72" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-walnut truncate">木理 ModuWood</h1>
+          <p class="text-[11px] text-[#7D6652] truncate">2cm 基准模数 · 实体原木积木 × 数字数感交互伴学台</p>
+        </div>
+      </div>
+
+      <!-- 右侧快捷功能 -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-sound-toggle" type="button" title="切换原木拼搭音效"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white border border-[#E5DACB] text-timber hover:bg-parchment transition">
+          <span id="sound-icon">🔊</span>
+          <span class="hidden sm:inline" id="sound-label">木质音效开</span>
+        </button>
+        <button id="btn-open-pad-header" type="button" title="在 Pad 屏幕上以 1:1 实体比例直接叠放原木积木"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#EDF3F0] border border-[#C6DCD1] text-sage hover:bg-[#DFECE6] transition">
+          <span>📐</span>
+          <span class="hidden md:inline">Pad 1:1 实体垫板</span>
+          <span class="md:hidden">1:1 垫板</span>
+        </button>
+        <button id="btn-open-card-modal" type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-walnut text-[#FAF7F2] hover:bg-[#3A2718] shadow-sm transition">
+          <span>📱</span>
+          <span>实体联动卡</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6">
+
+    <!-- ==================== 第一部分：四大套装方案直观切换 ==================== -->
+    <section aria-label="套装方案选择">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
+        <div>
+          <h2 class="text-lg sm:text-xl font-bold text-walnut">按年龄段划分的四大原木套装方案</h2>
+          <p class="text-xs sm:text-sm text-[#7A6450]">统一围绕 <span class="font-mono font-semibold text-timber">2×2×2cm (1u)</span> 模数切分，每个年龄段方案均配套 <strong>11–12 张分级闯关任务卡</strong> 与专属 2D/3D 等价演示。</p>
+        </div>
+        <a href="#bom-ecosystem" class="text-xs font-medium text-terracotta hover:underline self-start sm:self-auto">查看方案对比与数字生态 ↓</a>
+      </div>
+
+      <!-- 4张套装方案卡 -->
+      <div id="kit-cards-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+    </section>
+
+    <!-- ==================== 第二部分：核心交互拼搭工作台 ==================== -->
+    <section class="bg-white/95 rounded-3xl border border-[#E6DBC9] shadow-[0_10px_32px_rgba(74,51,33,0.06)] overflow-hidden">
+      <!-- 工作台顶部模式栏 -->
+      <div class="px-4 sm:px-6 py-3.5 bg-[#F8F3EB] border-b border-[#E9DFD0] flex flex-wrap items-center justify-between gap-3">
+        <!-- 左侧：玩法模式切换 -->
+        <div class="inline-flex p-1 rounded-xl bg-[#EAE0D2]" id="mode-tabs">
+          <button type="button" data-mode="free" class="mode-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-walnut shadow-sm transition">自由拼搭</button>
+          <button type="button" data-mode="challenge" class="mode-tab px-3 py-1.5 rounded-lg text-xs font-medium text-[#7A6450] hover:text-walnut transition">闯关任务卡</button>
+          <button type="button" data-mode="demo" class="mode-tab px-3 py-1.5 rounded-lg text-xs font-medium text-[#7A6450] hover:text-walnut transition">等价演示</button>
+        </div>
+
+        <!-- 中间：2D / 3D 视图切换 -->
+        <div class="inline-flex p-1 rounded-xl bg-[#EAE0D2]" id="view-tabs">
+          <button type="button" data-view="2d" class="view-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-walnut shadow-sm transition">2D 托盘拼搭</button>
+          <button type="button" data-view="3d" class="view-tab px-3 py-1.5 rounded-lg text-xs font-medium text-[#7A6450] hover:text-walnut transition">3D 原木立体</button>
+        </div>
+
+        <!-- 右侧：盘面辅助工具 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-toggle-grid" type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#EDF3F0] text-sage border border-[#C6DCD1] transition">
+            网格尺：开
+          </button>
+          <button id="btn-pack-tray" type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-timber border border-[#DFD2C0] hover:bg-parchment transition">
+            📦 模拟收纳归位
+          </button>
+          <button id="btn-clear-board" type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#FDF2EE] text-[#A24E37] border border-[#F0CFC4] hover:bg-[#F9E2DA] transition">
+            清空托盘
+          </button>
+        </div>
+      </div>
+
+      <!-- 工作台三栏主体 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+
+        <!-- 左侧（3栏）：当前套装实体积木盘 -->
+        <aside class="lg:col-span-3 p-4 border-b lg:border-b-0 lg:border-r border-[#EAE0D1] bg-[#FCFAF6] flex flex-col gap-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-walnut">积木配件仓</h3>
+              <p class="text-[11px] text-[#836C58] mt-0.5">点击积木即可放入托盘</p>
+            </div>
+            <button id="btn-toggle-limit" type="button"
+              class="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-walnut text-[#FAF7F2] hover:bg-[#3A2718] shrink-0 transition">
+              按套装限量
+            </button>
+          </div>
+
+          <!-- 方案四专属：底盒 / 扩展盒 / 双层合体 切换 -->
+          <div id="kit4-sub-selector" class="hidden p-1 rounded-xl bg-[#EFE8DC] grid grid-cols-3 gap-1 text-[11px]">
+            <button type="button" data-sub="base" class="kit4-sub-btn py-1 rounded-lg font-medium text-[#7A6450]">底盒18块</button>
+            <button type="button" data-sub="ext" class="kit4-sub-btn py-1 rounded-lg font-medium text-[#7A6450]">扩展16块</button>
+            <button type="button" data-sub="both" class="kit4-sub-btn py-1 rounded-lg font-semibold bg-white text-walnut shadow-sm">合体34块</button>
+          </div>
+
+          <!-- 积木清单列表 -->
+          <div id="palette-container" class="grid grid-cols-2 lg:grid-cols-1 gap-2 max-h-[460px] overflow-y-auto pr-1"></div>
+
+          <!-- 套装玩法小贴士 -->
+          <div id="kit-tip-box" class="mt-auto p-3 rounded-2xl bg-[#F4ECE0] border border-[#E4D7C4] text-[11px] text-[#644D39] leading-relaxed"></div>
+        </aside>
+
+        <!-- 中间（6栏）：1:1 交互式 10u×8u 原木托盘 / 3D 视图 -->
+        <div class="lg:col-span-6 p-4 sm:p-5 flex flex-col items-center justify-between bg-[#F7F2EA]/60 relative">
+
+          <!-- 挑战任务条（仅在闯关模式显示：含按年龄段 11–12 题库与难度筛选） -->
+          <div id="challenge-banner" class="hidden w-full mb-3 p-3.5 rounded-2xl bg-white border border-[#E2D6C5] shadow-sm space-y-2.5">
+            <!-- 顶部：难度筛选 & 题号进度 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#F1EAE0]">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span id="challenge-age-tag" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-walnut text-white">3–4 岁</span>
+                <div class="inline-flex p-0.5 rounded-lg bg-[#F3EDE3]" id="challenge-diff-filters">
+                  <button type="button" data-diff="all" class="diff-filter-btn px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white text-walnut shadow-sm">全部</button>
+                  <button type="button" data-diff="1" class="diff-filter-btn px-2 py-0.5 rounded-md text-[10px] font-medium text-[#7A6450]">L1 ★</button>
+                  <button type="button" data-diff="2" class="diff-filter-btn px-2 py-0.5 rounded-md text-[10px] font-medium text-[#7A6450]">L2 ★★</button>
+                  <button type="button" data-diff="3" class="diff-filter-btn px-2 py-0.5 rounded-md text-[10px] font-medium text-[#7A6450]">L3 ★★★</button>
+                </div>
+              </div>
+              <span id="challenge-solved-summary" class="text-[11px] font-mono font-semibold text-sage">已通关 0/11</span>
+            </div>
+
+            <!-- 题目编号快速点选条（11-12 题直观切换） -->
+            <div id="challenge-pills-row" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
+
+            <!-- 当前任务详情 -->
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span id="challenge-badge" class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EDF3F0] text-sage">任务 1/11</span>
+                  <span id="challenge-level-badge" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FEF3C7] text-[#92400E]">L1 入门 ★</span>
+                  <h4 id="challenge-title" class="text-sm font-bold text-walnut">守恒与“一半”</h4>
+                </div>
+                <p id="challenge-desc" class="text-xs text-[#6B5644] leading-relaxed"></p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btn-prev-challenge" type="button" class="w-8 h-8 rounded-lg border border-[#E2D6C5] bg-linen hover:bg-parchment text-timber font-bold text-xs">←</button>
+                <button id="btn-next-challenge" type="button" class="w-8 h-8 rounded-lg border border-[#E2D6C5] bg-linen hover:bg-parchment text-timber font-bold text-xs">→</button>
+              </div>
+            </div>
+
+            <!-- 进度条与实体 1:1 垫板入口 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F1EAE0]">
+              <div class="flex items-center gap-2">
+                <div class="w-24 sm:w-28 h-2 rounded-full bg-[#EFE8DC] overflow-hidden">
+                  <div id="challenge-progress-bar" class="h-full bg-sage transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <span id="challenge-progress-text" class="text-[11px] font-semibold text-timber">填充度 0%</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-toggle-hint" type="button" class="px-2 py-1 rounded-lg text-[11px] font-medium text-terracotta hover:bg-[#FDF2EA] transition">参考分割线</button>
+                <button id="btn-challenge-pad-1to1" type="button" class="px-2.5 py-1 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-[#3F6355] shadow-sm transition">📐 Pad 1:1 实木拼摆</button>
+                <button id="btn-challenge-card" type="button" class="px-2.5 py-1 rounded-lg bg-walnut text-white text-[11px] font-medium hover:bg-[#3A2718] transition">伴学纸卡</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 等价演示快捷栏（仅在等价演示模式显示：支持分龄切换 + 2D平面与3D立体演示） -->
+          <div id="demo-banner" class="hidden w-full mb-3 p-3.5 rounded-2xl bg-white border border-[#E2D6C5] shadow-sm space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs font-bold text-walnut">分龄数学等价演示（含 2D 平面 & 3D 立体叠放）</p>
+              <div class="inline-flex p-0.5 rounded-lg bg-[#F3EDE3]" id="demo-age-tabs">
+                <button type="button" data-age="3-4" class="demo-age-tab px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-walnut shadow-sm">3–4 岁</button>
+                <button type="button" data-age="4-6" class="demo-age-tab px-2.5 py-1 rounded-md text-[11px] font-medium text-[#7A6450]">4–6 岁</button>
+                <button type="button" data-age="5-7" class="demo-age-tab px-2.5 py-1 rounded-md text-[11px] font-medium text-[#7A6450]">5–7 岁</button>
+              </div>
+            </div>
+            <div id="demo-buttons-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+          </div>
+
+          <!-- 2D 原木托盘容器 -->
+          <div id="view-2d-container" class="w-full flex flex-col items-center">
+            <div class="wood-frame-surface w-full max-w-[600px] p-3 sm:p-4 rounded-[24px]">
+              <!-- 顶部标尺（单位：cm） -->
+              <div class="flex justify-between items-center px-1 mb-1.5 text-[10px] font-mono text-[#6B4F35]">
+                <span>实体木盒内框 · 20cm (10u)</span>
+                <span class="hidden sm:inline">拖拽自动吸附 · 双三角/双楔形靠近自动 180° 互嵌</span>
+              </div>
+              <!-- 托盘内槽 SVG -->
+              <div class="tray-recess rounded-xl overflow-hidden w-full aspect-[10/8]">
+                <svg id="tray-svg" viewBox="0 0 10 8" class="w-full h-full block">
+                  <g id="layer-grid"></g>
+                  <g id="layer-challenge"></g>
+                  <g id="layer-pieces"></g>
+                  <g id="layer-ghost"></g>
+                </svg>
+              </div>
+              <div class="flex justify-between items-center px-1 mt-1.5 text-[10px] font-mono text-[#6B4F35]">
+                <span>高 16cm (8u) · 满框 = 80u</span>
+                <span>1u = 2×2×2cm = 8cm³</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3D 原木立体预览容器 -->
+          <div id="view-3d-container" class="hidden w-full flex flex-col items-center">
+            <div class="wood-frame-surface w-full max-w-[600px] p-3 sm:p-4 rounded-[24px]">
+              <div class="flex justify-between items-center px-1 mb-1.5 text-[10px] font-mono text-[#6B4F35]">
+                <span>3D 原木立体预览（实时同步 2D 托盘 & 叠层高度）</span>
+                <span>拖拽旋转 · 滚轮缩放</span>
+              </div>
+              <div id="three-canvas-wrap" class="relative w-full aspect-[10/8] rounded-xl overflow-hidden bg-[#EFE8DC] border border-[#D8C7B0]">
+                <div id="three-fallback" class="hidden absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-xs text-timber gap-2">
+                  <span class="text-2xl">🪵</span>
+                  <p class="font-bold text-walnut">当前浏览器暂未启用 3D WebGL 渲染</p>
+                  <p>你可以继续使用 2D 托盘拼搭和 Pad 1:1 实体垫板，所有数学等价与闯关功能均正常运行。</p>
+                </div>
+              </div>
+              <div class="flex justify-between items-center px-1 mt-1.5 text-[10px] text-[#6B4F35]">
+                <span>真实倒角与 4 种天然木色差 · 薄片高度为标准块 1/2</span>
+                <button id="btn-reset-3d-cam" type="button" class="underline hover:text-walnut">重置视角</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 选中积木的快捷操作条（固定在托盘下方，触控友好） -->
+          <div class="w-full max-w-[600px] mt-3.5 px-3.5 py-2.5 rounded-2xl bg-white border border-[#E6DBC9] flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div id="selected-info" class="text-xs text-[#7D6652] flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-[#D2C2AE]"></span>
+              <span>点击托盘中的积木可选中，支持旋转、镜像与叠层</span>
+            </div>
+            <div id="selected-actions" class="flex flex-wrap items-center gap-1.5 opacity-40 pointer-events-none transition">
+              <button id="btn-rotate" type="button" title="快捷键 R"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-linen hover:bg-[#E9DFD0] text-walnut border border-[#E2D6C5]">↻ 旋转</button>
+              <button id="btn-flip" type="button" title="快捷键 F"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-linen hover:bg-[#E9DFD0] text-walnut border border-[#E2D6C5]">⇄ 镜像</button>
+              <button id="btn-stack" type="button" title="在 3D 视图中调整积木高度层"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[#EDF3F0] hover:bg-[#DFECE5] text-sage border border-[#C6DCD1]">⇕ 叠层</button>
+              <button id="btn-duplicate" type="button"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-linen hover:bg-[#E9DFD0] text-walnut border border-[#E2D6C5]">＋ 复制</button>
+              <button id="btn-remove" type="button" title="快捷键 Delete"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[#FDF2EE] hover:bg-[#F9E2DA] text-[#A24E37] border border-[#F0CFC4]">收回</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧（3栏）：实时数学等价与空间统计 -->
+        <aside class="lg:col-span-3 p-4 border-t lg:border-t-0 lg:border-l border-[#EAE0D1] bg-[#FCFAF6] flex flex-col gap-3.5">
+          <div>
+            <h3 class="text-sm font-bold text-walnut">实时数感等价洞察</h3>
+            <p class="text-[11px] text-[#836C58] mt-0.5">自动识别盘面中的数量与几何关系</p>
+          </div>
+
+          <!-- 核心量化指标 -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="p-3 rounded-2xl bg-white border border-[#EAE0D1]">
+              <div class="text-[10px] text-[#85705C]">已摆总当量</div>
+              <div class="text-lg font-extrabold font-mono text-walnut mt-0.5"><span id="stat-total-u">0</span><span class="text-xs font-semibold ml-0.5 text-timber">u</span></div>
+              <div class="text-[10px] font-mono text-[#8A7561]" id="stat-volume-cm">0 cm³</div>
+            </div>
+            <div class="p-3 rounded-2xl bg-white border border-[#EAE0D1]">
+              <div class="text-[10px] text-[#85705C]">托盘填充率</div>
+              <div class="text-lg font-extrabold font-mono text-sage mt-0.5"><span id="stat-fill-pct">0</span><span class="text-xs font-semibold ml-0.5">%</span></div>
+              <div class="text-[10px] font-mono text-[#8A7561]" id="stat-piece-count">共 0 块</div>
+            </div>
+          </div>
+
+          <!-- 发现的等价关系列表 -->
+          <div class="flex-1 flex flex-col gap-2 min-h-[160px]">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-timber">识别到的等价组合</span>
+              <span id="equiv-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EFE8DC] text-timber">0 项</span>
+            </div>
+            <div id="equiv-list" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
+          </div>
+
+          <!-- 积木使用清单简表 -->
+          <div class="p-3 rounded-2xl bg-white border border-[#EAE0D1]">
+            <div class="text-[11px] font-bold text-walnut mb-2">木种色差图例</div>
+            <div class="grid grid-cols-2 gap-2 text-[10px] text-[#6B5644]">
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#E6C491] border border-[#B58D59]"></span>榉木 · 基础块</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#F0DEC0] border border-[#C4AB85]"></span>硬枫木 · 扁板/长条</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#D4925E] border border-[#A46435]"></span>樱桃木 · 切分/3u</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#8E6243] border border-[#5A3821]"></span>胡桃木 · 标尺/薄片</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== 第三部分：BOM 清单与实体×数字生态 ==================== -->
+    <section id="bom-ecosystem" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- 左侧：四套方案 BOM 清单矩阵 -->
+      <div class="lg:col-span-8 bg-white rounded-3xl border border-[#E6DBC9] p-5 sm:p-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-walnut">当前方案打样 BOM 清单（2cm 基准模数）</h2>
+            <p class="text-xs text-[#7D6652]">所有尺寸均为 <span class="font-mono">2cm</span> 的整数倍或二分之一，最大化复用 CNC 刀路与标准木料。</p>
+          </div>
+          <span id="bom-kit-tag" class="px-3 py-1 rounded-full text-xs font-bold bg-[#F3EDE3] text-walnut self-start">方案一 · 20块</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[520px]">
+            <thead>
+              <tr class="border-b border-[#EAE0D1] text-[11px] font-semibold text-[#836C58]">
+                <th class="py-2.5 pr-3">构件名称</th>
+                <th class="py-2.5 px-3">物理尺寸 (cm)</th>
+                <th class="py-2.5 px-3">体积当量</th>
+                <th class="py-2.5 px-3">推荐木种</th>
+                <th class="py-2.5 pl-3 text-right">套装数量</th>
+              </tr>
+            </thead>
+            <tbody id="bom-table-body" class="divide-y divide-[#F3EDE3] text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 右侧：实体 × 数字双场景产品闭环 -->
+      <div class="lg:col-span-4 bg-gradient-to-br from-[#4A3321] to-[#342316] text-[#FAF7F2] rounded-3xl p-5 sm:p-6 shadow-md flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <span class="inline-flex px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#FAF7F2]/15 text-[#F0DEC0]">产品生态设计 · 无屏实体 + 轻数字伴学</span>
+          <h2 class="text-base sm:text-lg font-bold leading-snug">一套木盒，两种场景无缝联动</h2>
+          <ul class="space-y-2.5 text-xs text-[#E8DCCB] leading-relaxed">
+            <li class="flex gap-2">
+              <span class="text-[#E6C491] shrink-0">01</span>
+              <span><strong>实体桌面场景：</strong>天然木色差无油墨印字，20×16cm 收纳盒本身即拼图标尺框，倒角 R1.5mm。</span>
+            </li>
+            <li class="flex gap-2">
+              <span class="text-[#E6C491] shrink-0">02</span>
+              <span><strong>Pad 1:1 叠放垫板：</strong>经 3 秒实物方块比对校准后，孩子可直接把实体木块盖在平板屏幕任务轮廓上操作。</span>
+            </li>
+            <li class="flex gap-2">
+              <span class="text-[#E6C491] shrink-0">03</span>
+              <span><strong>数字共创任务卡：</strong>网页端自由摆出图案，一键生成可打印/扫码对照的伴学轮廓卡与 BOM 摘要。</span>
+            </li>
+          </ul>
+        </div>
+        <button id="btn-footer-open-pad" type="button"
+          class="w-full py-2.5 rounded-xl bg-[#E6C491] hover:bg-[#D9B17A] text-walnut font-bold text-xs transition shadow-sm">
+          立即体验 Pad 1:1 实体垫板 →
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 实体伴学联动卡弹窗 ==================== -->
+  <div id="card-modal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-[#FAF7F2] rounded-3xl border border-[#DFD2C0] max-w-lg w-full shadow-2xl overflow-hidden my-auto">
+      <div class="px-5 py-4 bg-white border-b border-[#ECE3D5] flex items-center justify-between">
+        <div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#EDF3F0] text-sage">实体 × 数字伴学卡</span>
+          <h3 id="modal-card-title" class="text-sm sm:text-base font-bold text-walnut mt-1">当前盘面轮廓任务卡</h3>
+        </div>
+        <button id="btn-close-modal" type="button" class="w-8 h-8 rounded-full bg-linen hover:bg-parchment text-timber font-bold text-sm">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="p-4 rounded-2xl bg-white border border-[#E6DBC9] shadow-sm space-y-3">
+          <p id="modal-card-prompt" class="text-xs text-[#6B5644] leading-relaxed"></p>
+          <div class="w-full aspect-[10/8] rounded-xl bg-[#F7F3EB] border border-dashed border-[#D3C3AE] p-2">
+            <svg id="modal-card-svg" viewBox="0 0 10 8" class="w-full h-full block"></svg>
+          </div>
+          <div class="flex items-center justify-between text-[11px] font-mono text-[#7D6652]">
+            <span id="modal-card-kit-info">方案一 · 20块</span>
+            <span id="modal-card-target-u">目标当量：0u</span>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <button id="btn-copy-summary" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-[#DFD2C0] text-timber hover:bg-parchment transition">
+            复制方案摘要
+          </button>
+          <button id="btn-modal-to-pad" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sage text-white hover:bg-[#3E6254] transition">
+            📐 进入 Pad 1:1 实体垫板
+          </button>
+          <button id="btn-close-modal-2" type="button"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-walnut text-white hover:bg-[#3A2718] transition">
+            继续拼搭
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Pad 1:1 全屏实体积木垫板交互模式 ==================== -->
+  <div id="pad-mode-overlay" class="hidden fixed inset-0 z-50 pad-matte-surface flex flex-col overflow-hidden">
+    <!-- 顶部精简控制栏（开启防误触锁定后自动隐藏） -->
+    <div id="pad-hud-bar" class="shrink-0 bg-white/95 backdrop-blur border-b border-[#E3D7C5] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm z-20">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="btn-pad-exit" type="button"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-linen hover:bg-[#EAE0D0] text-walnut border border-[#DFD2C0] shrink-0">
+          ← 退出垫板
+        </button>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span id="pad-kit-badge" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-walnut text-white shrink-0">3–4岁</span>
+            <span id="pad-level-badge" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FEF3C7] text-[#92400E] shrink-0">L1 ★</span>
+            <h3 id="pad-card-title" class="text-xs sm:text-sm font-bold text-walnut truncate">任务卡标题</h3>
+          </div>
+          <p id="pad-scale-readout" class="text-[10px] font-mono text-sage">当前 1:1 比例：1u (2.0cm) = 75.6 px</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <!-- 切换任务卡 / 盘面轮廓 -->
+        <div class="inline-flex p-0.5 rounded-xl bg-[#EFE8DC] text-[11px]">
+          <button type="button" data-pad-src="challenge" class="pad-src-btn px-2.5 py-1 rounded-lg font-semibold bg-white text-walnut shadow-sm">任务卡</button>
+          <button type="button" data-pad-src="board" class="pad-src-btn px-2.5 py-1 rounded-lg font-medium text-[#7A6450]">当前托盘</button>
+        </div>
+
+        <!-- 切换上下一题 -->
+        <div id="pad-nav-group" class="inline-flex items-center gap-1">
+          <button id="btn-pad-prev" type="button" class="w-8 h-8 rounded-xl bg-linen border border-[#DFD2C0] text-walnut font-bold text-xs hover:bg-parchment">←</button>
+          <span id="pad-card-index" class="text-[11px] font-mono font-semibold text-timber px-1">1/11</span>
+          <button id="btn-pad-next" type="button" class="w-8 h-8 rounded-xl bg-linen border border-[#DFD2C0] text-walnut font-bold text-xs hover:bg-parchment">→</button>
+        </div>
+
+        <button id="btn-pad-hints" type="button"
+          class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-[#DFD2C0] text-timber hover:bg-parchment">
+          分割线
+        </button>
+        <button id="btn-pad-solution" type="button"
+          class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-[#DFD2C0] text-timber hover:bg-parchment">
+          木块参考
+        </button>
+        <button id="btn-pad-open-calib" type="button"
+          class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#FDF1E8] border border-[#EBC7AE] text-terracotta hover:bg-[#F9E4D4]">
+          📏 1:1 尺寸校准
+        </button>
+        <button id="btn-pad-fullscreen" type="button"
+          class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-[#DFD2C0] text-walnut hover:bg-parchment">
+          ⛶ 全屏
+        </button>
+        <button id="btn-pad-lock" type="button"
+          class="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-sage text-white hover:bg-[#3F6355]">
+          🔒 防误触锁定
+        </button>
+      </div>
+    </div>
+
+    <!-- 防误触锁定时的角落解锁浮标 -->
+    <div id="pad-unlock-bar" class="hidden fixed top-3 right-3 z-30 flex items-center gap-2">
+      <div class="px-3 py-1.5 rounded-full bg-walnut/85 text-[#FAF7F2] text-[11px] font-medium backdrop-blur shadow-md">
+        屏幕已防误触锁定 · 可直接放实体原木积木
+      </div>
+      <button id="btn-pad-unlock" type="button"
+        class="px-3.5 py-1.5 rounded-full bg-white text-walnut border border-[#D8C9B5] text-xs font-bold shadow-md hover:bg-linen">
+        🔓 解锁菜单
+      </button>
+    </div>
+
+    <!-- 中央 1:1 实体积木摆放区域（采用 m-auto 居中，避免大尺寸 1:1 框体溢出时顶部/左侧被 Flexbox 裁切） -->
+    <div id="pad-mat-stage" class="flex-1 overflow-auto p-4 sm:p-8 flex">
+      <div class="m-auto flex flex-col items-center">
+        <!-- 顶部简洁玩法指令（放积木前可看一眼） -->
+        <div id="pad-prompt-pill" class="mb-4 max-w-xl text-center px-4 py-2 rounded-2xl bg-white/90 border border-[#E4D8C6] shadow-sm">
+          <p id="pad-card-desc" class="text-xs sm:text-sm text-[#5B4736] leading-relaxed"></p>
+        </div>
+
+        <!-- 1:1 物理尺寸承载框（由 JS 按 calibrated pxPerCm 精确设定 px 宽高） -->
+        <div id="pad-physical-frame" class="relative bg-[#FBF9F5] rounded-3xl border-[3px] border-[#C6A782] shadow-[0_14px_40px_rgba(74,51,33,0.12)] flex items-center justify-center shrink-0">
+          <!-- 1:1 精确尺寸 SVG -->
+          <svg id="pad-svg" class="block"></svg>
+        </div>
+
+        <!-- 底部物理尺寸检验标尺条 -->
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#7D6652]">
+          <span id="pad-physical-size-tag" class="px-3 py-1 rounded-full bg-white/85 border border-[#E3D7C5] font-mono">
+            放置区物理尺寸：0cm × 0cm
+          </span>
+          <button id="btn-pad-toggle-frame" type="button"
+            class="px-3 py-1 rounded-full bg-white/85 border border-[#E3D7C5] text-timber hover:bg-white font-medium">
+            切换：紧凑任务区 / 完整 20×16cm 盒框
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1:1 物理尺寸快速校准浮层（实体积木多尺寸比对 + 毫米微调） -->
+    <div id="pad-calib-modal" class="hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div class="bg-[#FAF7F2] rounded-3xl border border-[#DFD2C0] max-w-2xl w-full shadow-2xl overflow-hidden my-auto">
+        <div class="px-5 py-4 bg-white border-b border-[#ECE3D5] flex items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FDF1E8] text-terracotta">Pad 1:1 实木适配</span>
+              <h3 class="text-sm sm:text-base font-bold text-walnut">快速校准屏幕为实体积木 1:1 大小</h3>
+            </div>
+            <p id="calib-device-info" class="text-[11px] text-[#85705C] mt-0.5 font-mono">正在读取屏幕分辨率与物理像素比...</p>
+          </div>
+          <button id="btn-calib-close" type="button" class="w-8 h-8 rounded-full bg-linen hover:bg-parchment text-timber font-bold text-sm shrink-0">✕</button>
+        </div>
+
+        <div class="p-4 sm:p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+          <!-- 方法一：多尺寸立方体直接选一 -->
+          <div class="p-4 rounded-2xl bg-white border border-[#E6DBC9]">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <h4 class="text-xs sm:text-sm font-bold text-walnut">步骤 1：拿一块实体 2×2×2cm（1u）立方体，直接放屏幕上比对点选</h4>
+              <span class="text-[10px] font-semibold text-sage bg-[#EDF3F0] px-2 py-0.5 rounded-full shrink-0">推荐 · 3秒完成</span>
+            </div>
+            <p class="text-[11px] text-[#7A6450] mb-3">
+              下方展示多个不同尺寸的“2cm 方块”候选框，把实体立方体直接盖在上面，<strong>点击与实体积木底面完全一样大的那一格</strong>，系统将自动算出精准适配比例：
+            </p>
+            <div id="calib-candidates-grid" class="flex flex-wrap items-end justify-center gap-3 py-2"></div>
+          </div>
+
+          <!-- 方法二：毫米级微调与 2cm / 4cm 实时验证 -->
+          <div class="p-4 rounded-2xl bg-white border border-[#E6DBC9] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-xs sm:text-sm font-bold text-walnut">步骤 2：毫米级微调与复核（可放 2cm 方块或普通直尺核对）</h4>
+              <button id="btn-calib-reset" type="button" class="text-[11px] font-semibold text-terracotta hover:underline">恢复浏览器默认估算</button>
+            </div>
+
+            <!-- 滑块与微调按钮 -->
+            <div class="flex items-center gap-2.5">
+              <button id="btn-calib-minus" type="button" class="w-9 h-9 rounded-xl bg-linen border border-[#DFD2C0] font-bold text-walnut hover:bg-parchment shrink-0">－</button>
+              <div class="flex-1">
+                <input id="calib-slider" type="range" min="24" max="72" step="0.2" value="37.8" class="w-full accent-[#4F7768] cursor-pointer" />
+                <div class="flex justify-between text-[10px] font-mono text-[#8A7561] mt-0.5">
+                  <span>偏小 (24px/cm)</span>
+                  <span id="calib-slider-readout" class="font-bold text-walnut">1cm = 37.8px · 2cm积木 = 75.6px</span>
+                  <span>偏大 (72px/cm)</span>
+                </div>
+              </div>
+              <button id="btn-calib-plus" type="button" class="w-9 h-9 rounded-xl bg-linen border border-[#DFD2C0] font-bold text-walnut hover:bg-parchment shrink-0">＋</button>
+            </div>
+
+            <!-- 实时 1:1 实体比对区（2cm 方块 + 4cm 长条 + 标尺） -->
+            <div class="p-4 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#D3C3AE] overflow-x-auto flex">
+              <div class="m-auto flex flex-col items-center gap-3">
+                <div class="flex items-end gap-4">
+                  <div class="flex flex-col items-center gap-1">
+                    <div id="calib-live-cube" class="rounded-lg bg-[#E6C491]/55 border-2 border-walnut flex items-center justify-center text-[11px] font-mono font-bold text-walnut select-none">
+                      2×2cm
+                    </div>
+                    <span class="text-[10px] text-[#7A6450]">1u 立方体实寸</span>
+                  </div>
+                  <div class="flex flex-col items-center gap-1">
+                    <div id="calib-live-bar" class="rounded-lg bg-[#E6C491]/40 border-2 border-dashed border-timber flex items-center justify-center text-[11px] font-mono font-bold text-timber select-none">
+                      4×2cm
+                    </div>
+                    <span class="text-[10px] text-[#7A6450]">2u 长方体实寸</span>
+                  </div>
+                </div>
+                <!-- 8cm 校准尺 -->
+                <div id="calib-live-ruler" class="h-6 border-t-2 border-walnut relative select-none"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-5 py-3.5 bg-white border-t border-[#ECE3D5] flex items-center justify-between gap-2">
+          <span class="text-[11px] text-[#85705C]">校准比例会自动保存在本设备浏览器中</span>
+          <button id="btn-calib-apply" type="button"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold bg-sage hover:bg-[#3F6355] text-white shadow-sm transition">
+            ✓ 确认 1:1 比例并开始拼摆
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 隐藏 10cm CSS 探测条（用于按分辨率/DPI初步估算物理厘米像素值） -->
+  <div id="css-cm-probe" style="position:fixed;left:-9999px;top:-9999px;width:10cm;height:1cm;pointer-events:none;visibility:hidden;"></div>
+
+  <!-- 轻量 Toast 提示（绝不使用 alert()） -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] pointer-events-none"></div>
+
+  <!-- ==================== 核心交互脚本 ==================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. 基础模数、木种与积木词典（1u = 2cm，托盘内框 10u × 8u = 20cm × 16cm）
+     * =========================================================================
+     */
+    const TRAY_W = 10;
+    const TRAY_H = 8;
+
+    const WOOD_META = {
+      beech:  { label: '榉木',   fill: '#E6C491', stroke: '#B58D59', grain: '#CFA36A', hex: 0xE6C491 },
+      maple:  { label: '硬枫木', fill: '#F0DEC0', stroke: '#C4AB85', grain: '#DEC7A0', hex: 0xF0DEC0 },
+      cherry: { label: '樱桃木', fill: '#D4925E', stroke: '#A46435', grain: '#BD7944', hex: 0xD4925E },
+      walnut: { label: '胡桃木', fill: '#8E6243', stroke: '#5A3821', grain: '#71492F', hex: 0x8E6243 }
+    };
+
+    /**
+     * 积木几何定义：全部为严格凸多边形，基础左上角对齐 (0,0)
+     */
+    const PIECE_DEFS = {
+      cube_1u:   { id:'cube_1u',   name:'1u 立方体',     dimText:'2×2×2',    volume:1,   heightU:1,   wood:'beech',  poly:[[0,0],[1,0],[1,1],[0,1]] },
+      bar_2u:    { id:'bar_2u',    name:'2u 长方体',     dimText:'2×2×4',    volume:2,   heightU:1,   wood:'beech',  poly:[[0,0],[2,0],[2,1],[0,1]] },
+      bar_3u:    { id:'bar_3u',    name:'3u 长方体',     dimText:'2×2×6',    volume:3,   heightU:1,   wood:'cherry', poly:[[0,0],[3,0],[3,1],[0,1]] },
+      bar_4u:    { id:'bar_4u',    name:'4u 长条',       dimText:'2×2×8',    volume:4,   heightU:1,   wood:'maple',  poly:[[0,0],[4,0],[4,1],[0,1]] },
+      bar_5u:    { id:'bar_5u',    name:'5u 标尺条',     dimText:'2×2×10',   volume:5,   heightU:1,   wood:'walnut', poly:[[0,0],[5,0],[5,1],[0,1]] },
+      flat_4u:   { id:'flat_4u',   name:'4u 方扁块',     dimText:'2×4×4',    volume:4,   heightU:1,   wood:'maple',  poly:[[0,0],[2,0],[2,2],[0,2]] },
+      flat_8u:   { id:'flat_8u',   name:'8u 大扁板',     dimText:'2×4×8',    volume:8,   heightU:1,   wood:'maple',  poly:[[0,0],[4,0],[4,2],[0,2]] },
+      tri_half:  { id:'tri_half',  name:'对角三角柱',   dimText:'2×2×2切半', volume:0.5, heightU:1,   wood:'cherry', poly:[[0,0],[1,0],[0,1]] },
+      wedge_1u:  { id:'wedge_1u',  name:'2u 斜切楔形',   dimText:'2×2×4斜切', volume:1,   heightU:1,   wood:'cherry', poly:[[0,0],[2,0],[0,1]] },
+      tile_half: { id:'tile_half', name:'1/2 薄片',      dimText:'1×2×2',    volume:0.5, heightU:0.5, wood:'walnut', poly:[[0,0],[1,0],[1,1],[0,1]] }
+    };
+
+    const PIECE_ORDER = [
+      'cube_1u', 'bar_2u', 'bar_3u', 'bar_4u', 'bar_5u',
+      'flat_4u', 'flat_8u', 'tri_half', 'wedge_1u', 'tile_half'
+    ];
+
+    /**
+     * 四套方案配置（按年龄段精准区分，各配 11–12 张分级闯关任务卡）
+     */
+    const KITS = [
+      {
+        id: 'kit1',
+        code: '方案一',
+        name: '极简等价入门套',
+        age: '3–4 岁 · 启蒙段',
+        ageGroup: '3-4',
+        totalCount: 20,
+        tag: '低成本试水首选',
+        highlights: '守恒律 · 凑 2/4/5 · 直觉认识“一半”',
+        inventory: { cube_1u: 6, bar_2u: 3, bar_4u: 1, tri_half: 8, flat_4u: 2 },
+        tip: '“不数数字，试试只用三角柱和立方体，能不能拼出和硬枫木 4u 扁块一模一样大的正方形？”'
+      },
+      {
+        id: 'kit2',
+        code: '方案二',
+        name: '几何拆分与分数套',
+        age: '4–6 岁 · 进阶段',
+        ageGroup: '4-6',
+        totalCount: 28,
+        tag: '面积与等分强化',
+        highlights: '平面铺砖 · 1/2 与 1/3 · 多边形拼组',
+        inventory: { cube_1u: 4, bar_2u: 3, bar_3u: 2, flat_4u: 2, flat_8u: 1, tri_half: 8, wedge_1u: 4, tile_half: 4 },
+        tip: '“把 8u 扁板当作一块草地，看看能用几种完全不同的积木组合把它严丝合缝铺满？”'
+      },
+      {
+        id: 'kit3',
+        code: '方案三',
+        name: '空间建构与等式套',
+        age: '5–7 岁 · 高阶段',
+        ageGroup: '5-7',
+        totalCount: 36,
+        tag: '搭塔与代换旗舰',
+        highlights: '凑 10cm 标尺 · 方程代换 · 对称镜像',
+        inventory: { cube_1u: 8, bar_2u: 6, bar_4u: 3, bar_5u: 2, flat_4u: 3, tri_half: 10, wedge_1u: 4 },
+        tip: '“把 5u 标尺条放最上面当标准，下面用 3 种不同的组合拼出和它完全等长的‘等式排’吧！”'
+      },
+      {
+        id: 'kit4',
+        code: '方案四',
+        name: '双层极简架构',
+        age: '3–7 岁 · 全龄双层',
+        ageGroup: '4-6',
+        totalCount: 34,
+        tag: '推荐商业 SKU 拆法',
+        highlights: '底盒 18 块数感入门 + 扩展盒 16 块几何升级',
+        subInventories: {
+          base: { cube_1u: 6, bar_2u: 3, bar_4u: 1, tri_half: 6, flat_4u: 2 },
+          ext:  { bar_3u: 2, bar_5u: 2, flat_8u: 2, wedge_1u: 4, tile_half: 4, tri_half: 2 },
+          both: { cube_1u: 6, bar_2u: 3, bar_3u: 2, bar_4u: 1, bar_5u: 2, flat_4u: 2, flat_8u: 2, tri_half: 8, wedge_1u: 4, tile_half: 4 }
+        },
+        inventory: { cube_1u: 6, bar_2u: 3, bar_3u: 2, bar_4u: 1, bar_5u: 2, flat_4u: 2, flat_8u: 2, tri_half: 8, wedge_1u: 4, tile_half: 4 },
+        tip: '“可在左侧切换『底盒 18 块』『扩展 16 块』或『双层合体』，并点击 Pad 1:1 垫板把平板变成实木拼图底板。”'
+      }
+    ];
+
+    /**
+     * 难度等级视觉标签定义
+     */
+    const LEVEL_META = {
+      1: { label: 'L1 入门 ★',   bg: 'bg-[#ECFDF5]', text: 'text-[#047857]' },
+      2: { label: 'L2 进阶 ★★',  bg: 'bg-[#FEF3C7]', text: 'text-[#B45309]' },
+      3: { label: 'L3 挑战 ★★★', bg: 'bg-[#FEE2E2]', text: 'text-[#B91C1C]' }
+    };
+
+    /**
+     * 按年龄段套装定制的 45 张闯关任务卡（已逐一验证多边形面积、边界及 wedge_1u/tri_half 旋转镜像）
+     */
+    const CHALLENGES_BY_KIT = {
+      // ==================== 方案一：3–4 岁启蒙段（11 张任务卡） ====================
+      kit1: [
+        {
+          id: 'k1_01', level: 1, title: '两个方块变长条',
+          desc: '用 2 个「1u 立方体」严丝合缝填满 2×1 长槽（不用 2u 长方体），感受 1 + 1 = 2。',
+          targetPoly: [[4,3],[6,3],[6,4],[4,4]], targetArea: 2,
+          hintLines: [[[5,3],[5,4]]],
+          solutionPieces: [{ type:'cube_1u', x:4, y:3, rot:0 }, { type:'cube_1u', x:5, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_2u')
+            ? { ok:false, msg:'试试拿掉整根 2u 长方体，用 2 个 1u 立方体拼出同样长度！' }
+            : { ok:true, msg:'太棒了！2 个 2cm 立方体刚好等于 1 个 2×4 长方体！' }
+        },
+        {
+          id: 'k1_02', level: 1, title: '两片三角合一体',
+          desc: '把 2 个「对角三角柱」互嵌进 1×1 方格内，感受“一半 + 一半 = 完整 1u”。',
+          targetPoly: [[4,3],[5,3],[5,4],[4,4]], targetArea: 1,
+          hintLines: [[[4,4],[5,3]]],
+          solutionPieces: [{ type:'tri_half', x:4, y:3, rot:0 }, { type:'tri_half', x:4, y:3, rot:180 }],
+          checkExtra: (ps) => ps.filter(p => p.type === 'tri_half').length < 2
+            ? { ok:false, msg:'请用 2 个「对角三角柱」拼成一个完整的 1u 正方形哦！' }
+            : { ok:true, msg:'成功合体！0.5u + 0.5u = 1u，这就是“一半”的秘密！' }
+        },
+        {
+          id: 'k1_03', level: 1, title: '拼出 8cm 小火车',
+          desc: '不用整根 4u 长条，用短一点的长方体或立方体拼出 4×1 的 8cm 小火车！',
+          targetPoly: [[3,3],[7,3],[7,4],[3,4]], targetArea: 4,
+          hintLines: [[[5,3],[5,4]]],
+          solutionPieces: [{ type:'bar_2u', x:3, y:3, rot:0 }, { type:'bar_2u', x:5, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_4u')
+            ? { ok:false, msg:'请把整根 4u 长条放回盒里，用 2 块以上的短积木来拼！' }
+            : { ok:true, msg:'小火车发车！你用多块积木搭出了 4u（8cm）等长！' }
+        },
+        {
+          id: 'k1_04', level: 1, title: '认识 4u 小广场',
+          desc: '用至少 2 块积木铺满 2×2 的正方形广场（不能直接放一整块 4u 扁块）。',
+          targetPoly: [[4,3],[6,3],[6,5],[4,5]], targetArea: 4,
+          hintLines: [[[4,4],[6,4]]],
+          solutionPieces: [{ type:'bar_2u', x:4, y:3, rot:0 }, { type:'bar_2u', x:4, y:4, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'flat_4u')
+            ? { ok:false, msg:'不用整块 4u 扁块，试试用两根 2u 长条或小方块拼满它！' }
+            : { ok:true, msg:'完美铺满 4u 广场！同样大小的正方形有好多种拼法。' }
+        },
+        {
+          id: 'k1_05', level: 2, title: '守恒与“一半”',
+          desc: '铺满 2×2 正方形（4u），不用 4u 扁块，且至少使用 2 个「对角三角柱」。',
+          targetPoly: [[4,3],[6,3],[6,5],[4,5]], targetArea: 4,
+          hintLines: [[[5,3],[5,5]], [[4,4],[6,4]], [[4,3],[5,4]]],
+          solutionPieces: [{ type:'bar_2u', x:4, y:3, rot:0 }, { type:'cube_1u', x:4, y:4, rot:0 }, { type:'tri_half', x:5, y:4, rot:0 }, { type:'tri_half', x:5, y:4, rot:180 }],
+          checkExtra: (ps) => {
+            if (ps.some(p => p.type === 'flat_4u')) return { ok:false, msg:'不能直接放整块 4u 扁块哦！' };
+            if (ps.filter(p => p.type === 'tri_half').length < 2) return { ok:false, msg:'面积够了，请至少换入 2 个对角三角柱！' };
+            return { ok:true, msg:'面积守恒达成！三角柱与方块混拼同样等于 4u！' };
+          }
+        },
+        {
+          id: 'k1_06', level: 2, title: '构造大直角三角形',
+          desc: '利用「对角三角柱」与「1u 立方体」，精准拼出虚线内的 2u 等腰直角大三角形。',
+          targetPoly: [[4,2],[6,2],[4,4]], targetArea: 2,
+          hintLines: [[[5,2],[5,3]], [[4,3],[5,3]]],
+          solutionPieces: [{ type:'cube_1u', x:4, y:2, rot:0 }, { type:'tri_half', x:5, y:2, rot:0 }, { type:'tri_half', x:4, y:3, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'几何直觉满分！2个小三角 + 1个立方体 = 大直角三角形！' })
+        },
+        {
+          id: 'k1_07', level: 2, title: '小船梯形（4u）',
+          desc: '拼出两边 45° 斜坡的小船梯形（上底 3u、下底 5u、高 1u），体会斜边如何收口。',
+          targetPoly: [[3,3],[6,3],[7,4],[2,4]], targetArea: 4,
+          hintLines: [[[3,3],[3,4]], [[6,3],[6,4]]],
+          solutionPieces: [{ type:'tri_half', x:2, y:3, rot:180 }, { type:'bar_2u', x:3, y:3, rot:0 }, { type:'cube_1u', x:5, y:3, rot:0 }, { type:'tri_half', x:6, y:3, rot:270 }],
+          checkExtra: () => ({ ok:true, msg:'漂亮的小船梯形！两头各一个 0.5u 三角，加中间 3u = 4u！' })
+        },
+        {
+          id: 'k1_08', level: 2, title: '6u 积木小花园',
+          desc: '严丝合缝铺满 3×2 矩形（6u），要求至少包含 1 块 2u 长方体和 2 个三角柱。',
+          targetPoly: [[3,3],[6,3],[6,5],[3,5]], targetArea: 6,
+          hintLines: [[[5,3],[5,5]], [[3,4],[6,4]]],
+          // 已修复：参考答案严格包含 2u 长方体与 2 个对角三角柱，与描述及判定完全一致
+          solutionPieces: [
+            { type:'bar_2u', x:3, y:3, rot:0 }, { type:'bar_2u', x:3, y:4, rot:0 },
+            { type:'tri_half', x:5, y:3, rot:0 }, { type:'tri_half', x:5, y:3, rot:180 },
+            { type:'cube_1u', x:5, y:4, rot:0 }
+          ],
+          checkExtra: (ps) => {
+            if (!ps.some(p => p.type === 'bar_2u')) return { ok:false, msg:'请至少放入 1 块 2u 长方体哦！' };
+            if (ps.filter(p => p.type === 'tri_half').length < 2) return { ok:false, msg:'请至少使用 2 个对角三角柱哦！' };
+            return { ok:true, msg:'6u 小花园铺好啦，数数你用了多少块积木？' };
+          }
+        },
+        {
+          id: 'k1_09', level: 3, title: '双倍广场（8u）',
+          desc: '铺满 4×2 大矩形（8u），要求至少用到 4 个「对角三角柱」来替代 2 个立方体！',
+          targetPoly: [[3,3],[7,3],[7,5],[3,5]], targetArea: 8,
+          hintLines: [[[5,3],[5,5]], [[3,4],[7,4]]],
+          solutionPieces: [{ type:'flat_4u', x:3, y:3, rot:0 }, { type:'bar_2u', x:5, y:3, rot:0 }, { type:'tri_half', x:5, y:4, rot:0 }, { type:'tri_half', x:5, y:4, rot:180 }, { type:'tri_half', x:6, y:4, rot:0 }, { type:'tri_half', x:6, y:4, rot:180 }],
+          checkExtra: (ps) => ps.filter(p => p.type === 'tri_half').length < 4
+            ? { ok:false, msg:'请再多用一些三角柱，达到至少 4 个对角三角柱！' }
+            : { ok:true, msg:'太厉害了！4 个 0.5u 三角刚好代换了 2u 面积！' }
+        },
+        {
+          id: 'k1_10', level: 3, title: '斜边平行四边形',
+          desc: '拼出倾斜的 4u 平行四边形！观察左右斜边是如何用 4 个对角三角柱和 2 个方块对齐的。',
+          targetPoly: [[4,2],[6,2],[4,4],[2,4]], targetArea: 4,
+          hintLines: [[[4,2],[4,4]], [[3,3],[5,3]]],
+          solutionPieces: [{ type:'tri_half', x:3, y:2, rot:180 }, { type:'cube_1u', x:4, y:2, rot:0 }, { type:'tri_half', x:5, y:2, rot:0 }, { type:'tri_half', x:2, y:3, rot:180 }, { type:'cube_1u', x:3, y:3, rot:0 }, { type:'tri_half', x:4, y:3, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'高阶几何解锁！斜着的平行四边形面积也是稳稳的 4u！' })
+        },
+        {
+          id: 'k1_11', level: 3, title: '原木小房子（12u）',
+          desc: '把屋顶三角形（4u）和底层墙面（8u）严丝合缝拼成一座 12u 温馨原木屋！',
+          targetPoly: [[4,1],[6,3],[6,5],[2,5],[2,3]], targetArea: 12,
+          hintLines: [[[2,3],[6,3]], [[4,1],[4,5]]],
+          solutionPieces: [
+            { type:'tri_half', x:3, y:1, rot:180 }, { type:'tri_half', x:4, y:1, rot:270 },
+            { type:'tri_half', x:2, y:2, rot:180 }, { type:'bar_2u', x:3, y:2, rot:0 }, { type:'tri_half', x:5, y:2, rot:270 },
+            { type:'flat_4u', x:2, y:3, rot:0 }, { type:'flat_4u', x:4, y:3, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'原木小屋落成！你已经完全掌握 3–4 岁阶段的守恒与斜边拼组！' })
+        }
+      ],
+
+      // ==================== 方案二：4–6 岁进阶段（11 张任务卡） ====================
+      kit2: [
+        {
+          id: 'k2_01', level: 1, title: '认识“3”的分解',
+          desc: '不用整根 3u 长方体，用其他积木组合填满 3×1（6cm）区域，体会 3 = 2+1 或 1+1+1。',
+          targetPoly: [[3,3],[6,3],[6,4],[3,4]], targetArea: 3,
+          hintLines: [[[5,3],[5,4]]],
+          solutionPieces: [{ type:'bar_2u', x:3, y:3, rot:0 }, { type:'cube_1u', x:5, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_3u')
+            ? { ok:false, msg:'试试不用整根 3u 长方体，把它拆开来拼！' }
+            : { ok:true, msg:'解锁 3 的分解！这是学习 1/3 和 6 等分的基础。' }
+        },
+        {
+          id: 'k2_02', level: 1, title: '斜切楔形复原术',
+          desc: '用 2 个「2u 斜切楔形」互嵌，严丝合缝拼回一块完整的 2×4 长方体（2u）！',
+          targetPoly: [[4,3],[6,3],[6,4],[4,4]], targetArea: 2,
+          hintLines: [[[4,4],[6,3]]],
+          solutionPieces: [{ type:'wedge_1u', x:4, y:3, rot:0 }, { type:'wedge_1u', x:4, y:3, rot:180 }],
+          checkExtra: (ps) => ps.filter(p => p.type === 'wedge_1u').length < 2
+            ? { ok:false, msg:'请使用 2 个「2u 斜切楔形」拼出这块 2×4 长方体！' }
+            : { ok:true, msg:'复原成功！每个 2u 斜切楔形的体积正好等于 1 个立方体（1u）！' }
+        },
+        {
+          id: 'k2_03', level: 1, title: '6u 的两等分与三等分',
+          desc: '铺满 3×2 区域（6u），至少使用 2 块以上不同型号的积木来体验等分组合。',
+          targetPoly: [[3,3],[6,3],[6,5],[3,5]], targetArea: 6,
+          hintLines: [[[3,4],[6,4]]],
+          solutionPieces: [{ type:'bar_3u', x:3, y:3, rot:0 }, { type:'bar_2u', x:3, y:4, rot:0 }, { type:'cube_1u', x:5, y:4, rot:0 }],
+          checkExtra: (ps) => new Set(ps.map(p => p.type)).size < 2
+            ? { ok:false, msg:'请混合至少 2 种不同形状的积木来铺满 6u 哦！' }
+            : { ok:true, msg:'很棒！6u 既可以分成 2 个 3u，也可以分成 3 个 2u！' }
+        },
+        {
+          id: 'k2_04', level: 2, title: '缓坡等腰大三角（2u）',
+          desc: '把 2 个「2u 斜切楔形」背靠背拼接，构造底边 4u、高 1u 的宽阔等腰三角形！',
+          targetPoly: [[4,3],[6,4],[2,4]], targetArea: 2,
+          hintLines: [[[4,3],[4,4]]],
+          // 已修复：右侧楔形需 rot:180, flip:true 才能得到左下直角 (4,3)-(4,4)-(6,4)
+          solutionPieces: [{ type:'wedge_1u', x:2, y:3, rot:180 }, { type:'wedge_1u', x:4, y:3, rot:180, flip:true }],
+          checkExtra: () => ({ ok:true, msg:'镜像拼形成功！观察两个直角楔形如何拼出轴对称大三角！' })
+        },
+        {
+          id: 'k2_05', level: 2, title: '8u 草地铺砖挑战',
+          desc: '严丝合缝铺满 4×2 区域（8u），不能直接用整块 8u 扁板，请用至少 4 块积木铺满。',
+          targetPoly: [[3,3],[7,3],[7,5],[3,5]], targetArea: 8,
+          hintLines: [[[5,3],[5,5]], [[3,4],[7,4]]],
+          solutionPieces: [{ type:'flat_4u', x:3, y:3, rot:0 }, { type:'bar_2u', x:5, y:3, rot:0 }, { type:'wedge_1u', x:5, y:4, rot:0 }, { type:'wedge_1u', x:5, y:4, rot:180 }],
+          checkExtra: (ps) => {
+            if (ps.some(p => p.type === 'flat_8u')) return { ok:false, msg:'不要直接放整块 8u 扁板，试试拆开拼哦！' };
+            if (ps.length < 4) return { ok:false, msg:'请使用至少 4 块积木进行面积拆分！' };
+            return { ok:true, msg:`铺砖成功！你用 ${ps.length} 块积木完成了 8u 面积等价拆分！` };
+          }
+        },
+        {
+          id: 'k2_06', level: 2, title: '九宫格面积（9u）',
+          desc: '铺满 3×3 正方形（9u），要求必须用到至少 1 根「3u 长方体」与 2 个斜切块（三角或楔形）。',
+          targetPoly: [[3,2],[6,2],[6,5],[3,5]], targetArea: 9,
+          hintLines: [[[3,3],[6,3]], [[3,4],[6,4]]],
+          solutionPieces: [{ type:'bar_3u', x:3, y:2, rot:0 }, { type:'flat_4u', x:3, y:3, rot:0 }, { type:'tri_half', x:5, y:3, rot:0 }, { type:'tri_half', x:5, y:3, rot:180 }, { type:'cube_1u', x:5, y:4, rot:0 }],
+          checkExtra: (ps) => {
+            const has3 = ps.some(p => p.type === 'bar_3u');
+            const cuts = ps.filter(p => p.type === 'tri_half' || p.type === 'wedge_1u').length;
+            if (!has3) return { ok:false, msg:'请放入至少 1 根 3u 长方体！' };
+            if (cuts < 2) return { ok:false, msg:'请再加入至少 2 个斜切块（对角三角柱或斜切楔形）！' };
+            return { ok:true, msg:'9u 九宫格达成！3×3 的平面面积感清晰建立！' };
+          }
+        },
+        {
+          id: 'k2_07', level: 2, title: '长斜平行四边形（4u）',
+          desc: '用 2 个「2u 斜切楔形」做左右斜角，中间嵌入长条或方块，拼出 4u 长斜平行四边形！',
+          targetPoly: [[3,3],[7,3],[5,4],[1,4]], targetArea: 4,
+          hintLines: [[[3,3],[3,4]], [[5,3],[5,4]]],
+          solutionPieces: [{ type:'wedge_1u', x:1, y:3, rot:180 }, { type:'bar_2u', x:3, y:3, rot:0 }, { type:'wedge_1u', x:5, y:3, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'巧妙利用 2:1 斜角！这正是割补法求平行四边形面积的雏形！' })
+        },
+        {
+          id: 'k2_08', level: 3, title: '12u 分数大广场',
+          desc: '12 能被 2、3、4、6 整除！不用 8u 扁板，用多种积木严丝合缝铺满 4×3（12u）大广场。',
+          targetPoly: [[3,2],[7,2],[7,5],[3,5]], targetArea: 12,
+          hintLines: [[[3,3],[7,3]], [[3,4],[7,4]], [[5,2],[5,5]]],
+          solutionPieces: [{ type:'flat_4u', x:3, y:2, rot:0 }, { type:'flat_4u', x:5, y:2, rot:0 }, { type:'bar_3u', x:3, y:4, rot:0 }, { type:'cube_1u', x:6, y:4, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'flat_8u')
+            ? { ok:false, msg:'请拿掉 8u 大扁板，用 4u 及更小的积木完成 12u 拆分！' }
+            : { ok:true, msg:'12u 超级广场达成！1/2 是 6u，1/3 是 4u，1/4 是 3u！' }
+        },
+        {
+          id: 'k2_09', level: 3, title: '几何钻石菱形（4u）',
+          desc: '用全部 4 个「2u 斜切楔形」（需要合理旋转与镜像），拼出对称的 4u 钻石菱形！',
+          targetPoly: [[5,2],[7,3],[5,4],[3,3]], targetArea: 4,
+          hintLines: [[[5,2],[5,4]], [[3,3],[7,3]]],
+          // 已修复：四象限对称楔形正确旋转/镜像角
+          solutionPieces: [
+            { type:'wedge_1u', x:3, y:2, rot:180 },
+            { type:'wedge_1u', x:5, y:2, rot:180, flip:true },
+            { type:'wedge_1u', x:3, y:3, rot:0, flip:true },
+            { type:'wedge_1u', x:5, y:3, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'惊艳的钻石菱形！四个 1u 直角楔形拼出 4u 对称菱形！' })
+        },
+        {
+          id: 'k2_10', level: 3, title: '流线高速桥梯形（5u）',
+          desc: '上底 3u、下底 7u、高 1u 的宽梯形（面积 5u），提示：左右两端正好是两个 2u 斜切楔形！',
+          targetPoly: [[3,3],[6,3],[8,4],[1,4]], targetArea: 5,
+          hintLines: [[[3,3],[3,4]], [[6,3],[6,4]]],
+          // 已修复：右侧楔形 rot:180, flip:true
+          solutionPieces: [{ type:'wedge_1u', x:1, y:3, rot:180 }, { type:'bar_3u', x:3, y:3, rot:0 }, { type:'wedge_1u', x:6, y:3, rot:180, flip:true }],
+          checkExtra: () => ({ ok:true, msg:'梯形面积 = (3+7)×1÷2 = 5u，用积木一眼就能看懂！' })
+        },
+        {
+          id: 'k2_11', level: 3, title: '阶梯金字塔（12u）',
+          desc: '三层阶梯（顶层 2u + 中层 4u + 底层 6u = 12u），用你的几何积木完成这座对称金字塔！',
+          targetPoly: [[4,2],[6,2],[6,3],[7,3],[7,4],[8,4],[8,5],[2,5],[2,4],[3,4],[3,3],[4,3]], targetArea: 12,
+          hintLines: [[[3,3],[7,3]], [[2,4],[8,4]]],
+          solutionPieces: [{ type:'bar_2u', x:4, y:2, rot:0 }, { type:'bar_2u', x:3, y:3, rot:0 }, { type:'bar_2u', x:5, y:3, rot:0 }, { type:'bar_3u', x:2, y:4, rot:0 }, { type:'bar_3u', x:5, y:4, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'2 + 4 + 6 = 12u！你直观拼出了等差数列金字塔！' })
+        }
+      ],
+
+      // ==================== 方案三：5–7 岁高阶段（11 张任务卡） ====================
+      kit3: [
+        {
+          id: 'k3_01', level: 1, title: '凑 10cm（5u）标尺',
+          desc: '不用整根 5u 标尺条，用至少 2 块短积木拼满 5×1（10cm）长槽，探索加法分解。',
+          targetPoly: [[2,3],[7,3],[7,4],[2,4]], targetArea: 5,
+          hintLines: [[[6,3],[6,4]]],
+          solutionPieces: [{ type:'bar_4u', x:2, y:3, rot:0 }, { type:'cube_1u', x:6, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_5u')
+            ? { ok:false, msg:'请拿掉整根 5u 标尺条，用更短的积木组合代换！' }
+            : { ok:true, msg:`成功完成 5u（10cm）等长代换！用了 ${ps.length} 块积木。` }
+        },
+        {
+          id: 'k3_02', level: 1, title: '十进制锚点（10u）',
+          desc: '铺满 5×2 的十格矩形（10u），请至少使用 4 块积木来组合出“满 10”的空间感。',
+          targetPoly: [[2,3],[7,3],[7,5],[2,5]], targetArea: 10,
+          hintLines: [[[2,4],[7,4]]],
+          solutionPieces: [{ type:'bar_5u', x:2, y:3, rot:0 }, { type:'bar_2u', x:2, y:4, rot:0 }, { type:'bar_2u', x:4, y:4, rot:0 }, { type:'cube_1u', x:6, y:4, rot:0 }],
+          checkExtra: (ps) => ps.length < 4
+            ? { ok:false, msg:'请使用至少 4 块积木组合出 10u，尝试更多拆分！' }
+            : { ok:true, msg:'10u 满格达成！5 + 5 = 10，建立十进制核心锚点！' }
+        },
+        {
+          id: 'k3_03', level: 1, title: 'L 形拐角等式（8u）',
+          desc: '严丝合缝铺满 L 形拐角（总面积 8u），试试如何优雅地处理拐角处的接缝！',
+          targetPoly: [[3,2],[4,2],[4,5],[8,5],[8,6],[3,6]], targetArea: 8,
+          hintLines: [[[3,5],[4,5]]],
+          solutionPieces: [{ type:'bar_4u', x:3, y:2, rot:90 }, { type:'bar_4u', x:4, y:5, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'拐角接缝处理满分！4u + 4u = 8u（或 3u + 5u = 8u）！' })
+        },
+        {
+          id: 'k3_04', level: 2, title: '双排三角方程（10u）',
+          desc: '铺满 5×2 区域（10u），要求必须包含至少 4 个「对角三角柱」参与等式代换！',
+          targetPoly: [[2,3],[7,3],[7,5],[2,5]], targetArea: 10,
+          hintLines: [[[2,4],[7,4]], [[5,3],[5,5]]],
+          solutionPieces: [
+            { type:'bar_4u', x:2, y:3, rot:0 }, { type:'tri_half', x:6, y:3, rot:0 }, { type:'tri_half', x:6, y:3, rot:180 },
+            { type:'bar_4u', x:2, y:4, rot:0 }, { type:'tri_half', x:6, y:4, rot:0 }, { type:'tri_half', x:6, y:4, rot:180 }
+          ],
+          checkExtra: (ps) => ps.filter(p => p.type === 'tri_half').length < 4
+            ? { ok:false, msg:'请再加入对角三角柱，使三角柱数量达到至少 4 个！' }
+            : { ok:true, msg:'方程代换思维拉满！4×0.5u 完美替代 2u 补齐 10u！' }
+        },
+        {
+          id: 'k3_05', level: 2, title: '跨度大桥面（12u）',
+          desc: '铺满 6×2 大桥面（12u），要求包含至少 2 个「2u 斜切楔形」与 1 根「4u 长条」。',
+          targetPoly: [[2,3],[8,3],[8,5],[2,5]], targetArea: 12,
+          hintLines: [[[6,3],[6,5]], [[2,4],[8,4]]],
+          solutionPieces: [{ type:'bar_4u', x:2, y:3, rot:0 }, { type:'wedge_1u', x:6, y:3, rot:0 }, { type:'wedge_1u', x:6, y:3, rot:180 }, { type:'bar_4u', x:2, y:4, rot:0 }, { type:'bar_2u', x:6, y:4, rot:0 }],
+          checkExtra: (ps) => {
+            if (ps.filter(p => p.type === 'wedge_1u').length < 2) return { ok:false, msg:'请至少放入 2 个 2u 斜切楔形！' };
+            if (!ps.some(p => p.type === 'bar_4u')) return { ok:false, msg:'请放入至少 1 根 4u 长条做桥梁主梁！' };
+            return { ok:true, msg:'12u 跨度大桥建成！' };
+          }
+        },
+        {
+          id: 'k3_06', level: 2, title: '星际火箭（10u）',
+          desc: '拼出对称的火箭轮廓：4u 等腰直角箭头 + 2×3（6u）箭身，合计正好 10u！',
+          targetPoly: [[5,1],[7,3],[6,3],[6,6],[4,6],[4,3],[3,3]], targetArea: 10,
+          hintLines: [[[4,3],[6,3]], [[5,1],[5,6]]],
+          solutionPieces: [
+            { type:'tri_half', x:4, y:1, rot:180 }, { type:'tri_half', x:5, y:1, rot:270 },
+            { type:'tri_half', x:3, y:2, rot:180 }, { type:'bar_2u', x:4, y:2, rot:0 }, { type:'tri_half', x:6, y:2, rot:270 },
+            { type:'flat_4u', x:4, y:3, rot:0 }, { type:'bar_2u', x:4, y:5, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'3、2、1 发射！轴对称复合图形 4u + 6u = 10u！' })
+        },
+        {
+          id: 'k3_07', level: 2, title: '阶梯方程（10u）',
+          desc: '拼出 1+2+3+4 = 10u 的经典四层递增阶梯！体会高斯求和的视觉直觉。',
+          targetPoly: [[3,2],[4,2],[4,3],[5,3],[5,4],[6,4],[6,5],[7,5],[7,6],[3,6]], targetArea: 10,
+          hintLines: [[[3,3],[4,3]], [[3,4],[5,4]], [[3,5],[6,5]]],
+          solutionPieces: [{ type:'cube_1u', x:3, y:2, rot:0 }, { type:'bar_2u', x:3, y:3, rot:0 }, { type:'bar_2u', x:3, y:4, rot:0 }, { type:'cube_1u', x:5, y:4, rot:0 }, { type:'bar_4u', x:3, y:5, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'1 + 2 + 3 + 4 = 10u！经典的三角形数可视化！' })
+        },
+        {
+          id: 'k3_08', level: 3, title: '十五格方程墙（15u）',
+          desc: '铺满 5×3 矩形（15u），要求使用至少 6 块积木，且包含至少 1 根 5u 标尺条和 2 个三角柱。',
+          targetPoly: [[2,2],[7,2],[7,5],[2,5]], targetArea: 15,
+          hintLines: [[[2,3],[7,3]], [[2,4],[7,4]]],
+          solutionPieces: [
+            { type:'bar_5u', x:2, y:2, rot:0 },
+            { type:'bar_4u', x:2, y:3, rot:0 }, { type:'tri_half', x:6, y:3, rot:0 }, { type:'tri_half', x:6, y:3, rot:180 },
+            { type:'bar_2u', x:2, y:4, rot:0 }, { type:'bar_2u', x:4, y:4, rot:0 }, { type:'cube_1u', x:6, y:4, rot:0 }
+          ],
+          checkExtra: (ps) => {
+            if (!ps.some(p => p.type === 'bar_5u')) return { ok:false, msg:'请放入至少 1 根 5u 标尺条！' };
+            if (ps.filter(p => p.type === 'tri_half').length < 2) return { ok:false, msg:'请放入至少 2 个对角三角柱！' };
+            if (ps.length < 6) return { ok:false, msg:'请拆分成至少 6 块积木！' };
+            return { ok:true, msg:'5 × 3 = 15u 方程墙圆满完工！' };
+          }
+        },
+        {
+          id: 'k3_09', level: 3, title: '八边形对称广场（14u）',
+          desc: '4×4（16u）正方形切去四个 0.5u 小角 = 14u 八边形！用对称拼法严丝合缝铺满它。',
+          targetPoly: [[4,2],[6,2],[7,3],[7,5],[6,6],[4,6],[3,5],[3,3]], targetArea: 14,
+          hintLines: [[[4,2],[4,6]], [[6,2],[6,6]], [[3,3],[7,3]], [[3,5],[7,5]]],
+          solutionPieces: [
+            { type:'tri_half', x:3, y:2, rot:180 }, { type:'bar_2u', x:4, y:2, rot:0 }, { type:'tri_half', x:6, y:2, rot:270 },
+            { type:'bar_2u', x:3, y:3, rot:90 }, { type:'flat_4u', x:4, y:3, rot:0 }, { type:'bar_2u', x:6, y:3, rot:90 },
+            { type:'tri_half', x:3, y:5, rot:90 }, { type:'bar_2u', x:4, y:5, rot:0 }, { type:'tri_half', x:6, y:5, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'16 - 4×0.5 = 14u！这正是“减法求面积”的经典几何思想！' })
+        },
+        {
+          id: 'k3_10', level: 3, title: '巨型直角三角（8u）',
+          desc: '直角边长 4u×4u 的超大等腰直角三角形（面积 8u），斜边需要 4 个对角三角柱完美衔接！',
+          targetPoly: [[3,2],[7,2],[3,6]], targetArea: 8,
+          hintLines: [[[3,4],[5,4]], [[5,2],[5,4]]],
+          solutionPieces: [
+            { type:'flat_4u', x:3, y:2, rot:0 }, { type:'cube_1u', x:5, y:2, rot:0 }, { type:'tri_half', x:6, y:2, rot:0 },
+            { type:'tri_half', x:5, y:3, rot:0 }, { type:'cube_1u', x:3, y:4, rot:0 }, { type:'tri_half', x:4, y:4, rot:0 },
+            { type:'tri_half', x:3, y:5, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'4 × 4 ÷ 2 = 8u！超大几何拼图完美征服！' })
+        },
+        {
+          id: 'k3_11', level: 3, title: '宽翼滑翔机（14u）',
+          desc: '综合运用斜切楔形与方形扁块，拼出展翼 6u 的对称宽翼滑翔机（总面积 14u）！',
+          targetPoly: [[4,2],[6,2],[8,3],[8,4],[6,4],[6,6],[4,6],[4,4],[2,4],[2,3]], targetArea: 14,
+          hintLines: [[[4,2],[4,6]], [[6,2],[6,6]], [[2,3],[8,3]]],
+          // 已修复：右侧翼尖楔形 rot:180, flip:true
+          solutionPieces: [
+            { type:'wedge_1u', x:2, y:2, rot:180 }, { type:'flat_4u', x:4, y:2, rot:0 }, { type:'wedge_1u', x:6, y:2, rot:180, flip:true },
+            { type:'bar_2u', x:2, y:3, rot:0 }, { type:'bar_2u', x:6, y:3, rot:0 }, { type:'flat_4u', x:4, y:4, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'滑翔机起飞！你已通关 5–7 岁高阶段全部空间与等式挑战！' })
+        }
+      ],
+
+      // ==================== 方案四：3–7 岁全龄双层架构（12 张跨龄成长卡） ====================
+      kit4: [
+        {
+          id: 'k4_01', level: 1, title: '[底盒] 两方换一条',
+          desc: '3岁启蒙：用 2 个 1u 立方体填满 2×1 长槽（不用 2u 长方体），建立 1+1=2 直觉。',
+          targetPoly: [[4,3],[6,3],[6,4],[4,4]], targetArea: 2,
+          hintLines: [[[5,3],[5,4]]],
+          solutionPieces: [{ type:'cube_1u', x:4, y:3, rot:0 }, { type:'cube_1u', x:5, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_2u')
+            ? { ok:false, msg:'请用 2 个 1u 立方体来替代 2u 长方体哦！' }
+            : { ok:true, msg:'底盒启蒙第 1 关完成！' }
+        },
+        {
+          id: 'k4_02', level: 1, title: '[底盒] 一半合成一',
+          desc: '3岁启蒙：把 2 个对角三角柱互嵌成一个完整的 1u 正方形。',
+          targetPoly: [[4,3],[5,3],[5,4],[4,4]], targetArea: 1,
+          hintLines: [[[4,4],[5,3]]],
+          solutionPieces: [{ type:'tri_half', x:4, y:3, rot:0 }, { type:'tri_half', x:4, y:3, rot:180 }],
+          checkExtra: (ps) => ps.filter(p => p.type === 'tri_half').length < 2
+            ? { ok:false, msg:'请用 2 个对角三角柱拼成 1u 正方形！' }
+            : { ok:true, msg:'0.5u + 0.5u = 1u，底盒守恒直觉建立！' }
+        },
+        {
+          id: 'k4_03', level: 1, title: '[底盒] 4u 守恒方框',
+          desc: '4岁启蒙：填满 2×2 正方形（不用 4u 扁块），至少包含 2 个对角三角柱。',
+          targetPoly: [[4,3],[6,3],[6,5],[4,5]], targetArea: 4,
+          hintLines: [[[4,4],[6,4]], [[5,3],[5,5]]],
+          solutionPieces: [{ type:'bar_2u', x:4, y:3, rot:0 }, { type:'cube_1u', x:4, y:4, rot:0 }, { type:'tri_half', x:5, y:4, rot:0 }, { type:'tri_half', x:5, y:4, rot:180 }],
+          checkExtra: (ps) => {
+            if (ps.some(p => p.type === 'flat_4u')) return { ok:false, msg:'请拿掉整块 4u 扁块！' };
+            if (ps.filter(p => p.type === 'tri_half').length < 2) return { ok:false, msg:'请至少放入 2 个对角三角柱！' };
+            return { ok:true, msg:'太棒了！底盒就能玩出丰富的面积守恒！' };
+          }
+        },
+        {
+          id: 'k4_04', level: 1, title: '[底盒] 2u 大直角三角',
+          desc: '4岁几何：用底盒的三角柱与立方体拼出 2u 等腰直角大三角形。',
+          targetPoly: [[4,2],[6,2],[4,4]], targetArea: 2,
+          hintLines: [[[5,2],[5,3]], [[4,3],[5,3]]],
+          solutionPieces: [{ type:'cube_1u', x:4, y:2, rot:0 }, { type:'tri_half', x:5, y:2, rot:0 }, { type:'tri_half', x:4, y:3, rot:0 }],
+          checkExtra: () => ({ ok:true, msg:'图形拼组成功！准备迎接扩展盒的进阶几何吧！' })
+        },
+        {
+          id: 'k4_05', level: 2, title: '[扩展] 斜切复原 2u',
+          desc: '5岁进阶：用扩展盒的 2 个「2u 斜切楔形」互嵌拼出 2×4 长方体。',
+          targetPoly: [[4,3],[6,3],[6,4],[4,4]], targetArea: 2,
+          hintLines: [[[4,4],[6,3]]],
+          solutionPieces: [{ type:'wedge_1u', x:4, y:3, rot:0 }, { type:'wedge_1u', x:4, y:3, rot:180 }],
+          checkExtra: (ps) => ps.filter(p => p.type === 'wedge_1u').length < 2
+            ? { ok:false, msg:'请用 2 个 2u 斜切楔形完成拼合！' }
+            : { ok:true, msg:'扩展盒斜切楔形初体验成功！' }
+        },
+        {
+          id: 'k4_06', level: 2, title: '[扩展] 凑 10cm 标尺',
+          desc: '5岁数感：不用整根 5u 标尺条，用底盒+扩展盒的积木组合出 5u（10cm）长度！',
+          targetPoly: [[2,3],[7,3],[7,4],[2,4]], targetArea: 5,
+          hintLines: [[[5,3],[5,4]]],
+          solutionPieces: [{ type:'bar_3u', x:2, y:3, rot:0 }, { type:'bar_2u', x:5, y:3, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'bar_5u')
+            ? { ok:false, msg:'请拿掉整根 5u 标尺条，试试 3+2 或 4+1！' }
+            : { ok:true, msg:'3u + 2u = 5u！双盒联动的优势显现出来啦！' }
+        },
+        {
+          id: 'k4_07', level: 2, title: '[扩展] 缓坡等腰大三角',
+          desc: '5岁几何：用 2 个 2u 斜切楔形背靠背拼出宽 4u、高 1u 的对称大三角。',
+          targetPoly: [[4,3],[6,4],[2,4]], targetArea: 2,
+          hintLines: [[[4,3],[4,4]]],
+          // 已修复：右侧楔形 rot:180, flip:true
+          solutionPieces: [{ type:'wedge_1u', x:2, y:3, rot:180 }, { type:'wedge_1u', x:4, y:3, rot:180, flip:true }],
+          checkExtra: () => ({ ok:true, msg:'轴对称缓坡三角完成！' })
+        },
+        {
+          id: 'k4_08', level: 2, title: '[双层] 8u 草地多解',
+          desc: '6岁分数：严丝合缝铺满 4×2 区域（8u），不能直接用 8u 扁板，至少使用 4 块积木。',
+          targetPoly: [[3,3],[7,3],[7,5],[3,5]], targetArea: 8,
+          hintLines: [[[5,3],[5,5]], [[3,4],[7,4]]],
+          // 已修复：原先 bar_3u 竖放溢出边界且总面积误为 9u；现改为 3u + 1u + 2u + 2u = 8u
+          solutionPieces: [
+            { type:'bar_3u', x:3, y:3, rot:0 }, { type:'cube_1u', x:6, y:3, rot:0 },
+            { type:'bar_2u', x:3, y:4, rot:0 }, { type:'bar_2u', x:5, y:4, rot:0 }
+          ],
+          checkExtra: (ps) => {
+            if (ps.some(p => p.type === 'flat_8u')) return { ok:false, msg:'请拆开铺满，不要直接用整块 8u 扁板！' };
+            if (ps.length < 4) return { ok:false, msg:'请至少使用 4 块积木拆分 8u！' };
+            return { ok:true, msg:'双盒联动 8u 铺砖成功！' };
+          }
+        },
+        {
+          id: 'k4_09', level: 3, title: '[双层] 钻石菱形（4u）',
+          desc: '6岁挑战：用全部 4 个 2u 斜切楔形，通过旋转和镜像拼出完美对称的钻石菱形！',
+          targetPoly: [[5,2],[7,3],[5,4],[3,3]], targetArea: 4,
+          hintLines: [[[5,2],[5,4]], [[3,3],[7,3]]],
+          // 已修复：四象限对称楔形正确旋转/镜像角
+          solutionPieces: [
+            { type:'wedge_1u', x:3, y:2, rot:180 },
+            { type:'wedge_1u', x:5, y:2, rot:180, flip:true },
+            { type:'wedge_1u', x:3, y:3, rot:0, flip:true },
+            { type:'wedge_1u', x:5, y:3, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'对称钻石菱形达成！' })
+        },
+        {
+          id: 'k4_10', level: 3, title: '[双层] 12u 分数大广场',
+          desc: '6–7岁挑战：不用 8u 扁板，综合运用 3u、4u、楔形或三角铺满 4×3（12u）大广场！',
+          targetPoly: [[3,2],[7,2],[7,5],[3,5]], targetArea: 12,
+          hintLines: [[[3,3],[7,3]], [[3,4],[7,4]]],
+          solutionPieces: [{ type:'flat_4u', x:3, y:2, rot:0 }, { type:'flat_4u', x:5, y:2, rot:0 }, { type:'bar_3u', x:3, y:4, rot:0 }, { type:'cube_1u', x:6, y:4, rot:0 }],
+          checkExtra: (ps) => ps.some(p => p.type === 'flat_8u')
+            ? { ok:false, msg:'请拿掉 8u 扁板，用更丰富的拆分组合完成 12u！' }
+            : { ok:true, msg:'12u 黄金分数矩阵完成！' }
+        },
+        {
+          id: 'k4_11', level: 3, title: '[双层] 10u 满十方程',
+          desc: '7岁高阶：铺满 5×2（10u）区域，要求必须同时包含 3u 与斜切块（三角或楔形）！',
+          targetPoly: [[2,3],[7,3],[7,5],[2,5]], targetArea: 10,
+          hintLines: [[[2,4],[7,4]], [[5,3],[5,5]]],
+          solutionPieces: [
+            { type:'bar_3u', x:2, y:3, rot:0 }, { type:'wedge_1u', x:5, y:3, rot:0 }, { type:'wedge_1u', x:5, y:3, rot:180 },
+            { type:'bar_4u', x:2, y:4, rot:0 }, { type:'tri_half', x:6, y:4, rot:0 }, { type:'tri_half', x:6, y:4, rot:180 }
+          ],
+          checkExtra: (ps) => {
+            const has3 = ps.some(p => p.type === 'bar_3u');
+            const hasCut = ps.some(p => p.type === 'tri_half' || p.type === 'wedge_1u');
+            if (!has3 || !hasCut) return { ok:false, msg:'请同时用上 3u 长方体 和 斜切积木（三角/楔形）！' };
+            return { ok:true, msg:'双层跨龄融合成功，10u 方程完美闭环！' };
+          }
+        },
+        {
+          id: 'k4_12', level: 3, title: '[双层] 原木城堡（14u）',
+          desc: '7岁终极：宽翼对称城堡（14u），考验对 2:1 斜坡与大面积扁块的统筹规划！',
+          targetPoly: [[4,2],[6,2],[8,3],[8,4],[6,4],[6,6],[4,6],[4,4],[2,4],[2,3]], targetArea: 14,
+          hintLines: [[[4,2],[4,6]], [[6,2],[6,6]], [[2,3],[8,3]]],
+          // 已修复：右侧翼尖楔形 rot:180, flip:true
+          solutionPieces: [
+            { type:'wedge_1u', x:2, y:2, rot:180 }, { type:'flat_4u', x:4, y:2, rot:0 }, { type:'wedge_1u', x:6, y:2, rot:180, flip:true },
+            { type:'bar_2u', x:2, y:3, rot:0 }, { type:'bar_2u', x:6, y:3, rot:0 }, { type:'flat_4u', x:4, y:4, rot:0 }
+          ],
+          checkExtra: () => ({ ok:true, msg:'恭喜通关双层架构全龄 12 关！' })
+        }
+      ]
+    };
+
+    /**
+     * 分龄等价演示词典（覆盖 3–4岁、4–6岁、5–7岁，同时包含 2D 平面与 3D 立体叠放演示）
+     */
+    const DEMOS_BY_AGE = {
+      '3-4': [
+        {
+          id: 'd34_cube_bar', dim: '2D', title: '2×方 = 1×长条', subtitle: '2个2cm立方体 = 2×4长方体',
+          toast: '2D 演示：2 个 2cm 立方体并排 = 1 个 2×4 长方体；4 个立方体 = 2×8 长条',
+          pieces: [
+            { type:'bar_2u', x:2, y:2, rot:0, z:0 }, { type:'cube_1u', x:2, y:3, rot:0, z:0 }, { type:'cube_1u', x:3, y:3, rot:0, z:0 },
+            { type:'bar_4u', x:5, y:2, rot:0, z:0 }, { type:'bar_2u', x:5, y:3, rot:0, z:0 }, { type:'bar_2u', x:7, y:3, rot:0, z:0 },
+            { type:'cube_1u', x:5, y:4, rot:0, z:0 }, { type:'cube_1u', x:6, y:4, rot:0, z:0 }, { type:'cube_1u', x:7, y:4, rot:0, z:0 }, { type:'cube_1u', x:8, y:4, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd34_tri_cube', dim: '2D', title: '2×三角 = 1×立方体', subtitle: '对角切分直观守恒 (0.5+0.5=1)',
+          toast: '2D 演示：1 个立方体沿对角切开 = 2 个三角体；合起来体积一模一样',
+          pieces: [
+            { type:'cube_1u', x:2, y:2, rot:0, z:0 },
+            { type:'tri_half', x:2, y:4, rot:0, z:0 }, { type:'tri_half', x:2, y:4, rot:180, z:0 },
+            { type:'tri_half', x:4, y:4, rot:0, z:0 }, { type:'tri_half', x:5, y:4, rot:180, z:0 },
+            { type:'flat_4u', x:7, y:2, rot:0, z:0 },
+            { type:'tri_half', x:7, y:4, rot:0, z:0 }, { type:'tri_half', x:7, y:4, rot:180, z:0 },
+            { type:'tri_half', x:8, y:4, rot:0, z:0 }, { type:'tri_half', x:8, y:4, rot:180, z:0 }
+          ]
+        },
+        {
+          id: 'd34_make4', dim: '2D', title: '4u 的三种样子', subtitle: '长条、方扁块、4个方块体积相等',
+          toast: '2D 演示：同样都是 4u（32cm³），长条、方形扁块和 4 个小方块体积守恒',
+          pieces: [
+            { type:'bar_4u', x:1, y:2, rot:0, z:0 },
+            { type:'flat_4u', x:2, y:4, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:3, rot:0, z:0 }, { type:'cube_1u', x:7, y:3, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:4, rot:0, z:0 }, { type:'cube_1u', x:7, y:4, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd34_3d_double', dim: '3D', title: '立体双倍增高（2层）', subtitle: '3D 视角感受“同样底座、高度翻倍”',
+          toast: '3D 立体演示：左侧 1 层 4u 扁块，右侧叠加 2 层（共 8u），拖拽旋转看看高度变化！',
+          cam: { theta: 0.65, phi: 1.02, radius: 11.5 },
+          pieces: [
+            { type:'flat_4u', x:2, y:3, rot:0, z:0 },
+            { type:'flat_4u', x:6, y:3, rot:0, z:0 },
+            { type:'bar_2u', x:6, y:3, rot:0, z:1 }, { type:'bar_2u', x:6, y:4, rot:0, z:1 }
+          ]
+        }
+      ],
+      '4-6': [
+        {
+          id: 'd46_flat_ways', dim: '2D', title: '4u 扁块三变', subtitle: '同一正方形的 3 种几何切分',
+          toast: '2D 演示：三块同样大小的 4u 正方形，三种截然不同的几何拆分方式',
+          pieces: [
+            { type:'flat_4u', x:1, y:3, rot:0, z:0 },
+            { type:'bar_2u', x:4, y:3, rot:0, z:0 }, { type:'bar_2u', x:4, y:4, rot:0, z:0 },
+            { type:'cube_1u', x:7, y:3, rot:0, z:0 }, { type:'tri_half', x:8, y:3, rot:0, z:0 }, { type:'tri_half', x:8, y:3, rot:180, z:0 },
+            { type:'tri_half', x:7, y:4, rot:90, z:0 }, { type:'tri_half', x:7, y:4, rot:270, z:0 }, { type:'cube_1u', x:8, y:4, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd46_wedge', dim: '2D', title: '2×楔形 = 2×4长条', subtitle: '斜切楔形拼长方体/大三角',
+          toast: '2D 演示：2 个 2u 斜切楔形既能复原 2×4 长方体，也能背靠背拼成大三角形！',
+          // 已修复：右侧等腰三角楔形 rot:180, flip:true
+          pieces: [
+            { type:'bar_2u', x:1, y:2, rot:0, z:0 },
+            { type:'wedge_1u', x:1, y:4, rot:0, z:0 }, { type:'wedge_1u', x:1, y:4, rot:180, z:0 },
+            { type:'wedge_1u', x:5, y:3, rot:180, z:0 }, { type:'wedge_1u', x:7, y:3, rot:180, flip:true, z:0 }
+          ]
+        },
+        {
+          id: 'd46_3d_half_height', dim: '3D', title: '高度减半：2薄片=1方', subtitle: '3D 侧视直观对比 1cm 胡桃木薄片与 2cm 立方体',
+          toast: '3D 立体演示：左侧 2 片 1cm 胡桃木薄片叠放 = 中间 1 块 2cm 立方体；右侧展示单薄片 1/2 高度！',
+          cam: { theta: 0.25, phi: 1.28, radius: 9.8 },
+          pieces: [
+            { type:'tile_half', x:3, y:3, rot:0, z:0 }, { type:'tile_half', x:3, y:3, rot:0, z:0.5 },
+            { type:'cube_1u', x:4, y:3, rot:0, z:0 },
+            { type:'tile_half', x:6, y:3, rot:0, z:0 },
+            { type:'tile_half', x:3, y:5, rot:0, z:0 }, { type:'tile_half', x:4, y:5, rot:0, z:0 }, { type:'bar_2u', x:6, y:5, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd46_3d_bigcube', dim: '3D', title: '立体 8u 大正方体', subtitle: '2×2×2u (4×4×4cm) = 2块4u扁块 = 8个1u方',
+          toast: '3D 立体演示：左为 2 层 4u 扁块叠成 4cm 大立方体，右为 8 个 2cm 小立方体搭成同等体积！',
+          cam: { theta: 0.62, phi: 0.98, radius: 12 },
+          pieces: [
+            { type:'flat_4u', x:2, y:3, rot:0, z:0 }, { type:'flat_4u', x:2, y:3, rot:0, z:1 },
+            { type:'cube_1u', x:6, y:3, rot:0, z:0 }, { type:'cube_1u', x:7, y:3, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:4, rot:0, z:0 }, { type:'cube_1u', x:7, y:4, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:3, rot:0, z:1 }, { type:'cube_1u', x:7, y:3, rot:0, z:1 },
+            { type:'cube_1u', x:6, y:4, rot:0, z:1 }, { type:'cube_1u', x:7, y:4, rot:0, z:1 }
+          ]
+        }
+      ],
+      '5-7': [
+        {
+          id: 'd57_make10', dim: '2D', title: '凑 10cm (5u) 等式阶梯', subtitle: '5 = 4+1 = 3+2 = 2+2+0.5+0.5',
+          toast: '2D 演示：以 5u（10cm）标尺为参照，直观建立方程分解与等量代换思维',
+          pieces: [
+            { type:'bar_5u', x:2, y:1, rot:0, z:0 },
+            { type:'bar_4u', x:2, y:2, rot:0, z:0 }, { type:'cube_1u', x:6, y:2, rot:0, z:0 },
+            { type:'bar_3u', x:2, y:3, rot:0, z:0 }, { type:'bar_2u', x:5, y:3, rot:0, z:0 },
+            { type:'bar_2u', x:2, y:4, rot:0, z:0 }, { type:'bar_2u', x:4, y:4, rot:0, z:0 }, { type:'tri_half', x:6, y:4, rot:0, z:0 }, { type:'tri_half', x:6, y:4, rot:180, z:0 },
+            { type:'wedge_1u', x:2, y:5, rot:0, z:0 }, { type:'wedge_1u', x:2, y:5, rot:180, z:0 }, { type:'bar_3u', x:4, y:5, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd57_fraction_wall', dim: '2D', title: '8u 分数比例墙', subtitle: '1整块 = 2×(1/2) = 4×(1/4) = 8×(1/8)',
+          toast: '2D 演示：从上到下依次对照 8u(1)、4u(1/2)、2u(1/4)、1u(1/8) 的面积等分关系',
+          pieces: [
+            { type:'flat_8u', x:1, y:1, rot:0, z:0 },
+            { type:'flat_4u', x:1, y:3, rot:0, z:0 }, { type:'flat_4u', x:3, y:3, rot:0, z:0 },
+            { type:'bar_2u', x:1, y:5, rot:0, z:0 }, { type:'bar_2u', x:3, y:5, rot:0, z:0 },
+            { type:'bar_2u', x:1, y:6, rot:0, z:0 }, { type:'bar_2u', x:3, y:6, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:3, rot:0, z:0 }, { type:'cube_1u', x:7, y:3, rot:0, z:0 }, { type:'cube_1u', x:8, y:3, rot:0, z:0 }, { type:'cube_1u', x:9, y:3, rot:0, z:0 },
+            { type:'cube_1u', x:6, y:4, rot:0, z:0 }, { type:'cube_1u', x:7, y:4, rot:0, z:0 }, { type:'cube_1u', x:8, y:4, rot:0, z:0 }, { type:'cube_1u', x:9, y:4, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd57_3d_stairs', dim: '3D', title: '立体阶梯守恒 1+2+3=6u', subtitle: '3D 三层阶梯体积 = 3×2 长方体体积',
+          toast: '3D 立体演示：左为 3+2+1=6u 三层立体阶梯，右为 2×3=6u 等体积扁块组，旋转观察体积守恒！',
+          cam: { theta: 0.72, phi: 0.96, radius: 12.2 },
+          pieces: [
+            { type:'bar_3u', x:2, y:3, rot:0, z:0 },
+            { type:'bar_2u', x:2, y:3, rot:0, z:1 },
+            { type:'cube_1u', x:2, y:3, rot:0, z:2 },
+            { type:'bar_3u', x:6, y:3, rot:0, z:0 },
+            { type:'bar_3u', x:6, y:4, rot:0, z:0 }
+          ]
+        },
+        {
+          id: 'd57_3d_bridge', dim: '3D', title: '立体门廊与对称承重', subtitle: '3D 跨度建构：左右对称柱 + 5u 横梁 = 13u',
+          toast: '3D 立体演示：左右对称双层立柱（各 4u）托起 5u 标尺横梁，感受空间对称与跨度！',
+          cam: { theta: 0.35, phi: 1.12, radius: 13 },
+          // 已清理冗余占位项与 .slice(0, 5)
+          pieces: [
+            { type:'bar_2u', x:2, y:3, rot:90, z:0 }, { type:'bar_2u', x:2, y:3, rot:90, z:1 },
+            { type:'bar_2u', x:6, y:3, rot:90, z:0 }, { type:'bar_2u', x:6, y:3, rot:90, z:1 },
+            { type:'bar_5u', x:2, y:3, rot:0, z:2 }
+          ]
+        }
+      ]
+    };
+
+    /**
+     * =========================================================================
+     * 2. 全局应用状态
+     * =========================================================================
+     */
+    const state = {
+      activeKitId: 'kit1',
+      kit4Sub: 'both',            // 'base' | 'ext' | 'both'
+      mode: 'free',               // 'free' | 'challenge' | 'demo'
+      viewMode: '2d',             // '2d' | '3d'
+      limitByKit: true,           // true: 受当前套装真实数量限制; false: 自由无限
+      showGrid: true,
+      soundEnabled: true,
+      challengeIdx: 0,
+      challengeDiffFilter: 'all', // 'all' | '1' | '2' | '3'
+      solvedChallenges: new Set(),
+      showChallengeHint: false,
+      challengeSolved: false,
+      demoAgeGroup: '3-4',
+      placedPieces: [],           // [{ uid, type, x, y, rot, flip, z }]
+      selectedUid: null,
+      nextUid: 1
+    };
+
+    // 拖拽交互状态
+    const drag = {
+      active: false,
+      pointerId: null,
+      uid: null,
+      startSvgX: 0,
+      startSvgY: 0,
+      origX: 0,
+      origY: 0,
+      origRot: 0,
+      origFlip: false,
+      moved: false
+    };
+
+    // Pad 1:1 实体积木垫板交互状态
+    const padState = {
+      open: false,
+      source: 'challenge',        // 'challenge' | 'board'
+      compactFrame: true,         // true: 紧凑任务框; false: 完整 20×16cm 木盒框
+      showHints: false,
+      showSolution: false,
+      locked: false,
+      estimatedPxPerCm: 37.8,
+      pxPerCm: 37.8,
+      calibrated: false
+    };
+
+    // Three.js 3D 场景状态
+    const threeState = {
+      initialized: false,
+      failed: false,
+      scene: null,
+      camera: null,
+      renderer: null,
+      piecesGroup: null,
+      materials: {},
+      orbit: { theta: 0.58, phi: 0.92, radius: 13.5, dragging: false, lastX: 0, lastY: 0 },
+      rafId: null
+    };
+
+    /**
+     * =========================================================================
+     * 3. 轻量工具函数：SVG、Toast、Web Audio 木质音效、剪贴板
+     * =========================================================================
+     */
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function svgEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+      }
+      return el;
+    }
+
+    let toastTimer = null;
+    function showToast(message, tone = 'dark') {
+      const wrap = document.getElementById('toast-container');
+      if (!wrap) return;
+      const toneMap = {
+        dark:    'bg-walnut text-[#FAF7F2] border-walnut',
+        success: 'bg-[#2F5D4E] text-white border-[#4F7768]',
+        warn:    'bg-[#9A4A28] text-white border-[#C87645]'
+      };
+      wrap.innerHTML = `<div class="toast-enter px-4 py-2 rounded-2xl border text-xs sm:text-sm font-medium shadow-lg max-w-[90vw] text-center ${toneMap[tone] || toneMap.dark}">${escapeHtml(message)}</div>`;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { wrap.innerHTML = ''; }, 3000);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // 使用 Web Audio API 合成温润原木敲击声（无外部音频依赖）
+    let audioCtx = null;
+    function playWoodSound(kind = 'snap') {
+      if (!state.soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const now = audioCtx.currentTime;
+
+        const playTone = (freq, start, dur, vol) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, start);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(80, freq * 0.45), start + dur);
+          gain.gain.setValueAtTime(vol, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(start);
+          osc.stop(start + dur + 0.01);
+        };
+
+        if (kind === 'snap') {
+          playTone(290, now, 0.09, 0.22);
+          playTone(460, now, 0.04, 0.08);
+        } else if (kind === 'rotate') {
+          playTone(380, now, 0.06, 0.14);
+        } else if (kind === 'remove') {
+          playTone(210, now, 0.08, 0.14);
+        } else if (kind === 'success') {
+          playTone(392, now, 0.16, 0.18);
+          playTone(494, now + 0.1, 0.18, 0.18);
+          playTone(587, now + 0.2, 0.28, 0.22);
+        }
+      } catch (e) {
+        // 忽略受限环境下的音频异常
+      }
+    }
+
+    function copyTextSafe(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 4. 精确二维几何引擎（变换归一化 + SAT 凸多边形相交 + 射线法点在多边形内）
+     * =========================================================================
+     */
+    function getPieceHeightU(type) {
+      const def = PIECE_DEFS[type];
+      if (!def) return 1;
+      if (typeof def.heightU === 'number') return def.heightU;
+      return type === 'tile_half' ? 0.5 : 1;
+    }
+
+    function getTransformedPoly(type, x, y, rot = 0, flip = false) {
+      const def = PIECE_DEFS[type];
+      if (!def) return [];
+      const base = def.poly;
+      let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+      for (const [px, py] of base) {
+        if (px < bMinX) bMinX = px;
+        if (py < bMinY) bMinY = py;
+        if (px > bMaxX) bMaxX = px;
+        if (py > bMaxY) bMaxY = py;
+      }
+      const cx = (bMinX + bMaxX) / 2;
+      const cy = (bMinY + bMaxY) / 2;
+      const normRot = ((rot % 360) + 360) % 360;
+      const rad = (normRot * Math.PI) / 180;
+      const cos = Math.round(Math.cos(rad));
+      const sin = Math.round(Math.sin(rad));
+
+      const pts = base.map(([px, py]) => {
+        let dx = px - cx;
+        const dy = py - cy;
+        if (flip) dx = -dx;
+        // SVG y 轴向下，顺时针旋转 90° => (-dy, dx)
+        return [dx * cos - dy * sin, dx * sin + dy * cos];
+      });
+
+      let rMinX = Infinity, rMinY = Infinity;
+      for (const [px, py] of pts) {
+        if (px < rMinX) rMinX = px;
+        if (py < rMinY) rMinY = py;
+      }
+      return pts.map(([px, py]) => [
+        Math.round((px - rMinX + x) * 1000) / 1000,
+        Math.round((py - rMinY + y) * 1000) / 1000
+      ]);
+    }
+
+    function getPolyBounds(poly) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [x, y] of poly) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+    }
+
+    function isInsideTray(poly) {
+      const eps = 1e-4;
+      return poly.every(([x, y]) => x >= -eps && x <= TRAY_W + eps && y >= -eps && y <= TRAY_H + eps);
+    }
+
+    /**
+     * 分离轴定理（SAT）精确检测两个凸多边形是否有正面积重叠（绕序无关，贴边互嵌返回 false）
+     */
+    function polygonsOverlap(polyA, polyB) {
+      const eps = 1e-4;
+      const polys = [polyA, polyB];
+      for (let p = 0; p < 2; p++) {
+        const poly = polys[p];
+        for (let i = 0; i < poly.length; i++) {
+          const [x1, y1] = poly[i];
+          const [x2, y2] = poly[(i + 1) % poly.length];
+          const nx = -(y2 - y1);
+          const ny = x2 - x1;
+          const len = Math.hypot(nx, ny);
+          if (len < 1e-9) continue;
+          const ax = nx / len;
+          const ay = ny / len;
+
+          let minA = Infinity, maxA = -Infinity;
+          for (const [vx, vy] of polyA) {
+            const proj = vx * ax + vy * ay;
+            if (proj < minA) minA = proj;
+            if (proj > maxA) maxA = proj;
+          }
+          let minB = Infinity, maxB = -Infinity;
+          for (const [vx, vy] of polyB) {
+            const proj = vx * ax + vy * ay;
+            if (proj < minB) minB = proj;
+            if (proj > maxB) maxB = proj;
+          }
+          if (maxA <= minB + eps || maxB <= minA + eps) {
+            return false; // 存在分离轴，允许斜边/直边紧贴但不算重叠
+          }
+        }
+      }
+      return true;
+    }
+
+    function pointInPolygon(x, y, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1];
+        const xj = poly[j][0], yj = poly[j][1];
+        const intersect = ((yi > y) !== (yj > y)) &&
+          (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function canPlacePiece(type, x, y, rot, flip, ignoreUid = null, z = 0) {
+      const poly = getTransformedPoly(type, x, y, rot, flip);
+      if (!isInsideTray(poly)) return false;
+      const zA1 = z;
+      const zA2 = z + getPieceHeightU(type);
+      for (const other of state.placedPieces) {
+        if (other.uid === ignoreUid) continue;
+        const zB1 = other.z || 0;
+        const zB2 = zB1 + getPieceHeightU(other.type);
+        // 若处于不同的立体高度层，则不发生碰撞
+        if (zA2 <= zB1 + 0.01 || zB2 <= zA1 + 0.01) continue;
+        const otherPoly = getTransformedPoly(other.type, other.x, other.y, other.rot, other.flip);
+        if (polygonsOverlap(poly, otherPoly)) return false;
+      }
+      return true;
+    }
+
+    function findFreeSpot(type, rot = 0, flip = false) {
+      for (let y = 0; y < TRAY_H; y++) {
+        for (let x = 0; x < TRAY_W; x++) {
+          if (canPlacePiece(type, x, y, rot, flip, null, 0)) {
+            return { x, y, rot, flip };
+          }
+        }
+      }
+      const altRot = (rot + 90) % 360;
+      for (let y = 0; y < TRAY_H; y++) {
+        for (let x = 0; x < TRAY_W; x++) {
+          if (canPlacePiece(type, x, y, altRot, flip, null, 0)) {
+            return { x, y, rot: altRot, flip };
+          }
+        }
+      }
+      return null;
+    }
+
+    /**
+     * =========================================================================
+     * 5. 套装 / 任务卡数据查询助手
+     * =========================================================================
+     */
+    function getActiveKit() {
+      return KITS.find(k => k.id === state.activeKitId) || KITS[0];
+    }
+
+    function getActiveInventory() {
+      const kit = getActiveKit();
+      if (kit.id === 'kit4' && kit.subInventories) {
+        return kit.subInventories[state.kit4Sub] || kit.subInventories.both;
+      }
+      return kit.inventory;
+    }
+
+    function getUsedCount(type) {
+      return state.placedPieces.filter(p => p.type === type).length;
+    }
+
+    function getRemainingCount(type) {
+      const inv = getActiveInventory();
+      return (inv[type] || 0) - getUsedCount(type);
+    }
+
+    function getKitChallenges() {
+      return CHALLENGES_BY_KIT[state.activeKitId] || CHALLENGES_BY_KIT.kit1;
+    }
+
+    function getFilteredChallenges() {
+      const list = getKitChallenges();
+      if (state.challengeDiffFilter === 'all') return list;
+      const lvl = Number(state.challengeDiffFilter);
+      const filtered = list.filter(c => c.level === lvl);
+      return filtered.length > 0 ? filtered : list;
+    }
+
+    function getCurrentChallenge() {
+      const list = getFilteredChallenges();
+      if (list.length === 0) return getKitChallenges()[0];
+      const safeIdx = Math.max(0, Math.min(state.challengeIdx, list.length - 1));
+      state.challengeIdx = safeIdx;
+      return list[safeIdx];
+    }
+
+    /**
+     * =========================================================================
+     * 6. 渲染套装卡片、积木仓、BOM 表
+     * =========================================================================
+     */
+    function renderKitCards() {
+      const container = document.getElementById('kit-cards-container');
+      container.innerHTML = KITS.map(kit => {
+        const active = kit.id === state.activeKitId;
+        const chCount = (CHALLENGES_BY_KIT[kit.id] || []).length;
+        return `
+          <button type="button" data-kit-id="${kit.id}"
+            class="kit-select-btn text-left p-4 rounded-2xl border-2 transition-all flex flex-col justify-between gap-2.5 ${
+              active
+                ? 'bg-white border-walnut shadow-[0_8px_22px_rgba(74,51,33,0.10)] ring-2 ring-walnut/10'
+                : 'bg-white/80 border-[#E6DBC9] hover:border-[#C9B59C] hover:bg-white'
+            }">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${active ? 'bg-walnut text-white' : 'bg-[#EFE8DC] text-timber'}">${kit.age}</span>
+                <span class="text-[11px] font-mono font-bold text-terracotta">${kit.totalCount} 块</span>
+              </div>
+              <h3 class="text-sm sm:text-base font-bold text-walnut">${kit.code} · ${kit.name}</h3>
+              <p class="text-[11px] text-[#7D6652] mt-1 leading-relaxed">${kit.highlights}</p>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-[#F2EAE0] text-[11px]">
+              <span class="font-semibold text-sage">含 ${chCount} 张分级任务卡</span>
+              <span class="text-[#8B7561]">${kit.tag}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.kit-select-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectKit(btn.dataset.kitId));
+      });
+    }
+
+    function createMiniPieceSvg(type) {
+      const def = PIECE_DEFS[type];
+      const wood = WOOD_META[def.wood];
+      const b = getPolyBounds(def.poly);
+      const pad = 0.25;
+      const vw = Math.max(2.2, b.w + pad * 2);
+      const vh = Math.max(1.6, b.h + pad * 2);
+      const ox = (vw - b.w) / 2;
+      const oy = (vh - b.h) / 2;
+      const pts = def.poly.map(([px, py]) => `${px + ox},${py + oy}`).join(' ');
+      return `
+        <svg viewBox="0 0 ${vw} ${vh}" class="w-11 h-9 shrink-0">
+          <polygon points="${pts}" fill="${wood.fill}" stroke="${wood.stroke}" stroke-width="0.12" stroke-linejoin="round" />
+          ${type === 'tile_half' ? `<line x1="${ox}" y1="${oy + b.h}" x2="${ox + b.w}" y2="${oy + b.h}" stroke="#4A3321" stroke-width="0.16" stroke-dasharray="0.2 0.14"/>` : ''}
+        </svg>
+      `;
+    }
+
+    function renderPalette() {
+      const kit = getActiveKit();
+      const inv = getActiveInventory();
+      const subWrap = document.getElementById('kit4-sub-selector');
+      subWrap.classList.toggle('hidden', kit.id !== 'kit4');
+      if (kit.id === 'kit4') {
+        subWrap.querySelectorAll('.kit4-sub-btn').forEach(btn => {
+          const act = btn.dataset.sub === state.kit4Sub;
+          btn.className = `kit4-sub-btn py-1 rounded-lg transition ${
+            act ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450]'
+          }`;
+        });
+      }
+
+      const container = document.getElementById('palette-container');
+      const types = PIECE_ORDER.filter(t => (inv[t] || 0) > 0 || !state.limitByKit);
+
+      container.innerHTML = types.map(type => {
+        const def = PIECE_DEFS[type];
+        const total = inv[type] || 0;
+        const remain = getRemainingCount(type);
+        const disabled = state.limitByKit && remain <= 0;
+        const badgeText = state.limitByKit ? `余 ${remain}/${total}` : '∞';
+        return `
+          <button type="button" data-spawn-type="${type}" ${disabled ? 'disabled' : ''}
+            class="palette-spawn-btn flex items-center gap-2.5 p-2 rounded-2xl border text-left transition ${
+              disabled
+                ? 'bg-[#F5F1EB] border-[#E7DDD0] opacity-50 cursor-not-allowed'
+                : 'bg-white border-[#E6DBC9] hover:border-timber hover:shadow-sm cursor-pointer active:scale-[0.98]'
+            }">
+            ${createMiniPieceSvg(type)}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-bold text-walnut truncate">${def.name}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-md shrink-0 ${
+                  disabled ? 'bg-[#EAE0D2] text-[#8B7561]' : 'bg-[#F3EDE3] text-timber font-semibold'
+                }">${badgeText}</span>
+              </div>
+              <div class="text-[10px] font-mono text-[#8A7561] mt-0.5">${def.dimText}cm · ${def.volume}u</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.palette-spawn-btn').forEach(btn => {
+        btn.addEventListener('click', () => spawnPieceToBoard(btn.dataset.spawnType));
+      });
+
+      document.getElementById('kit-tip-box').innerHTML =
+        `<div class="font-bold text-walnut mb-1">💡 ${kit.code} 引导语</div><p>${kit.tip}</p>`;
+    }
+
+    function renderBOMTable() {
+      const kit = getActiveKit();
+      const inv = getActiveInventory();
+      const sumCount = Object.values(inv).reduce((a, b) => a + b, 0);
+      const subLabel = kit.id === 'kit4'
+        ? (state.kit4Sub === 'base' ? ' · 底盒' : state.kit4Sub === 'ext' ? ' · 扩展盒' : ' · 双层合体')
+        : '';
+      document.getElementById('bom-kit-tag').textContent = `${kit.code}${subLabel} · ${sumCount}块`;
+
+      const tbody = document.getElementById('bom-table-body');
+      const rows = PIECE_ORDER.filter(t => (inv[t] || 0) > 0);
+      let totalVol = 0;
+
+      tbody.innerHTML = rows.map(type => {
+        const def = PIECE_DEFS[type];
+        const qty = inv[type];
+        const wood = WOOD_META[def.wood];
+        totalVol += def.volume * qty;
+        return `
+          <tr class="hover:bg-[#FAF7F2]/80">
+            <td class="py-2.5 pr-3 font-semibold text-walnut">${def.name}</td>
+            <td class="py-2.5 px-3 font-mono text-[#6E5640]">${def.dimText}</td>
+            <td class="py-2.5 px-3 font-mono text-timber">${def.volume}u (${def.volume * 8}cm³)</td>
+            <td class="py-2.5 px-3">
+              <span class="inline-flex items-center gap-1.5 text-[11px] text-[#5C4736]">
+                <span class="w-2.5 h-2.5 rounded-sm border" style="background:${wood.fill};border-color:${wood.stroke}"></span>
+                ${wood.label}
+              </span>
+            </td>
+            <td class="py-2.5 pl-3 text-right font-mono font-bold text-walnut">${qty} 块</td>
+          </tr>
+        `;
+      }).join('') + `
+        <tr class="bg-[#F8F3EB] font-bold text-walnut">
+          <td class="py-2.5 pr-3" colspan="2">合计（可装入 20×16cm 原木托盘）</td>
+          <td class="py-2.5 px-3 font-mono text-sage">${Math.round(totalVol * 10) / 10}u (${Math.round(totalVol * 8)}cm³)</td>
+          <td class="py-2.5 px-3 text-[11px] font-medium text-[#7A6450]">公差 ±0.15mm</td>
+          <td class="py-2.5 pl-3 text-right font-mono">${sumCount} 块</td>
+        </tr>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 7. 2D SVG 托盘渲染与指针拖拽交互
+     * =========================================================================
+     */
+    function renderGridLayer() {
+      const g = document.getElementById('layer-grid');
+      g.innerHTML = '';
+      if (!state.showGrid) return;
+
+      for (let x = 1; x < TRAY_W; x++) {
+        g.appendChild(svgEl('line', {
+          x1: x, y1: 0, x2: x, y2: TRAY_H,
+          stroke: '#DDD0BC', 'stroke-width': 0.024,
+          'stroke-dasharray': x === 5 ? 'none' : '0.09 0.09',
+          'stroke-opacity': x === 5 ? 0.85 : 0.7
+        }));
+      }
+      for (let y = 1; y < TRAY_H; y++) {
+        g.appendChild(svgEl('line', {
+          x1: 0, y1: y, x2: TRAY_W, y2: y,
+          stroke: '#DDD0BC', 'stroke-width': 0.024,
+          'stroke-dasharray': y === 4 ? 'none' : '0.09 0.09',
+          'stroke-opacity': y === 4 ? 0.85 : 0.7
+        }));
+      }
+    }
+
+    function renderChallengeLayer() {
+      const g = document.getElementById('layer-challenge');
+      g.innerHTML = '';
+      if (state.mode !== 'challenge') return;
+
+      const ch = getCurrentChallenge();
+      if (!ch) return;
+      const pts = ch.targetPoly.map(p => p.join(',')).join(' ');
+      g.appendChild(svgEl('polygon', {
+        points: pts,
+        fill: state.challengeSolved ? 'rgba(79, 119, 104, 0.14)' : 'rgba(200, 118, 69, 0.09)',
+        stroke: state.challengeSolved ? '#4F7768' : '#C87645',
+        'stroke-width': 0.06,
+        'stroke-dasharray': '0.18 0.12',
+        'stroke-linejoin': 'round'
+      }));
+
+      if (state.showChallengeHint && ch.hintLines) {
+        for (const [p1, p2] of ch.hintLines) {
+          g.appendChild(svgEl('line', {
+            x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1],
+            stroke: '#C87645',
+            'stroke-width': 0.032,
+            'stroke-dasharray': '0.09 0.09',
+            'stroke-opacity': 0.75
+          }));
+        }
+      }
+    }
+
+    function renderPiecesLayer() {
+      const g = document.getElementById('layer-pieces');
+      g.innerHTML = '';
+
+      // 按立体高度 z 从低到高渲染，确保上层叠放的积木视觉在上方
+      const orderedPieces = [...state.placedPieces].sort((a, b) => (a.z || 0) - (b.z || 0));
+
+      for (const piece of orderedPieces) {
+        const def = PIECE_DEFS[piece.type];
+        if (!def) continue;
+        const wood = WOOD_META[def.wood];
+        const zLevel = piece.z || 0;
+        const isDragging = drag.active && drag.uid === piece.uid;
+        const isSelected = state.selectedUid === piece.uid;
+
+        const poly = getTransformedPoly(piece.type, piece.x, piece.y, piece.rot, piece.flip);
+        const ptsStr = poly.map(p => p.join(',')).join(' ');
+        const b = getPolyBounds(poly);
+
+        const group = svgEl('g', {
+          'data-uid': piece.uid,
+          class: 'cursor-grab active:cursor-grabbing',
+          opacity: isDragging ? '0.32' : '1',
+          transform: zLevel > 0 ? `translate(${(-0.045 * zLevel).toFixed(3)}, ${(-0.06 * zLevel).toFixed(3)})` : ''
+        });
+
+        // 投影阴影
+        group.appendChild(svgEl('polygon', {
+          points: ptsStr,
+          fill: '#3A2718',
+          'fill-opacity': zLevel > 0 ? '0.24' : '0.14',
+          transform: `translate(${(0.055 + zLevel * 0.03).toFixed(3)}, ${(0.075 + zLevel * 0.04).toFixed(3)})`
+        }));
+
+        // 主体木块面
+        group.appendChild(svgEl('polygon', {
+          points: ptsStr,
+          fill: wood.fill,
+          stroke: wood.stroke,
+          'stroke-width': 0.045,
+          'stroke-linejoin': 'round'
+        }));
+
+        // 极简高光内边
+        group.appendChild(svgEl('polygon', {
+          points: ptsStr,
+          fill: 'none',
+          stroke: '#FFFFFF',
+          'stroke-opacity': 0.35,
+          'stroke-width': 0.025,
+          'stroke-linejoin': 'round'
+        }));
+
+        // 单位体体积标签
+        const cx = (poly.reduce((s, p) => s + p[0], 0)) / poly.length;
+        const cy = (poly.reduce((s, p) => s + p[1], 0)) / poly.length;
+        const fontSize = Math.min(b.w, b.h) < 1.1 && poly.length === 3 ? 0.22 : 0.27;
+        const label = svgEl('text', {
+          x: cx,
+          y: cy + fontSize * 0.35,
+          'text-anchor': 'middle',
+          'font-size': fontSize,
+          'font-family': 'JetBrains Mono, monospace',
+          'font-weight': '600',
+          fill: def.wood === 'walnut' ? '#FAF3E7' : '#4A3321',
+          'fill-opacity': 0.85,
+          'pointer-events': 'none'
+        });
+        label.textContent = zLevel > 0 ? `${def.volume}u↑` : `${def.volume}u`;
+        group.appendChild(label);
+
+        // 选中态高亮边框
+        if (isSelected && !isDragging) {
+          group.appendChild(svgEl('polygon', {
+            points: ptsStr,
+            fill: 'none',
+            stroke: '#C87645',
+            'stroke-width': 0.075,
+            'stroke-linejoin': 'round',
+            class: 'piece-selected-ring',
+            'pointer-events': 'none'
+          }));
+        }
+
+        g.appendChild(group);
+      }
+    }
+
+    function clientToSvg(clientX, clientY) {
+      const svg = document.getElementById('tray-svg');
+      const rect = svg.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / Math.max(1, rect.width)) * TRAY_W,
+        y: ((clientY - rect.top) / Math.max(1, rect.height)) * TRAY_H
+      };
+    }
+
+    function renderGhostPiece(piece, snapX, snapY, targetRot, targetFlip, valid) {
+      const g = document.getElementById('layer-ghost');
+      g.innerHTML = '';
+      if (!piece) return;
+      const poly = getTransformedPoly(piece.type, snapX, snapY, targetRot, targetFlip);
+      const ptsStr = poly.map(p => p.join(',')).join(' ');
+      const wood = WOOD_META[PIECE_DEFS[piece.type].wood];
+
+      g.appendChild(svgEl('polygon', {
+        points: ptsStr,
+        fill: valid ? wood.fill : '#D14343',
+        'fill-opacity': valid ? '0.62' : '0.32',
+        stroke: valid ? '#4F7768' : '#B91C1C',
+        'stroke-width': 0.06,
+        'stroke-dasharray': valid ? 'none' : '0.14 0.1',
+        'stroke-linejoin': 'round',
+        'pointer-events': 'none'
+      }));
+    }
+
+    function onTrayPointerDown(e) {
+      const targetGroup = e.target.closest ? e.target.closest('g[data-uid]') : null;
+      if (!targetGroup) {
+        state.selectedUid = null;
+        updateSelectedBar();
+        renderPiecesLayer();
+        return;
+      }
+
+      const uid = Number(targetGroup.getAttribute('data-uid'));
+      const piece = state.placedPieces.find(p => p.uid === uid);
+      if (!piece) return;
+
+      const svgPt = clientToSvg(e.clientX, e.clientY);
+      state.selectedUid = uid;
+      drag.active = true;
+      drag.pointerId = e.pointerId;
+      drag.uid = uid;
+      drag.startSvgX = svgPt.x;
+      drag.startSvgY = svgPt.y;
+      drag.origX = piece.x;
+      drag.origY = piece.y;
+      drag.origRot = piece.rot;
+      drag.origFlip = Boolean(piece.flip);
+      drag.moved = false;
+
+      const svg = document.getElementById('tray-svg');
+      try {
+        if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
+      } catch (err) {}
+
+      updateSelectedBar();
+      renderPiecesLayer();
+      renderGhostPiece(piece, piece.x, piece.y, piece.rot, piece.flip, true);
+    }
+
+    function onTrayPointerMove(e) {
+      if (!drag.active || drag.pointerId !== e.pointerId) return;
+      const piece = state.placedPieces.find(p => p.uid === drag.uid);
+      if (!piece) return;
+
+      const svgPt = clientToSvg(e.clientX, e.clientY);
+      const dx = svgPt.x - drag.startSvgX;
+      const dy = svgPt.y - drag.startSvgY;
+      if (Math.hypot(dx, dy) > 0.08) drag.moved = true;
+
+      const snapX = Math.round(drag.origX + dx);
+      const snapY = Math.round(drag.origY + dy);
+      let targetRot = drag.origRot;
+      let targetFlip = drag.origFlip;
+      const zLevel = piece.z || 0;
+      let valid = canPlacePiece(piece.type, snapX, snapY, targetRot, targetFlip, piece.uid, zLevel);
+
+      // 智能互嵌辅助：三角柱或楔形若当前角度冲突，自动尝试旋转 180° 互嵌成完整方块/长条
+      if (!valid && (piece.type === 'tri_half' || piece.type === 'wedge_1u')) {
+        const compRot = (targetRot + 180) % 360;
+        if (canPlacePiece(piece.type, snapX, snapY, compRot, targetFlip, piece.uid, zLevel)) {
+          targetRot = compRot;
+          valid = true;
+        }
+      }
+
+      renderGhostPiece(piece, snapX, snapY, targetRot, targetFlip, valid);
+    }
+
+    function onTrayPointerUp(e) {
+      if (!drag.active || drag.pointerId !== e.pointerId) return;
+      const piece = state.placedPieces.find(p => p.uid === drag.uid);
+      const svgPt = clientToSvg(e.clientX, e.clientY);
+      const dx = svgPt.x - drag.startSvgX;
+      const dy = svgPt.y - drag.startSvgY;
+
+      const snapX = Math.round(drag.origX + dx);
+      const snapY = Math.round(drag.origY + dy);
+      let targetRot = drag.origRot;
+      let targetFlip = drag.origFlip;
+
+      if (piece && drag.moved) {
+        const zLevel = piece.z || 0;
+        let valid = canPlacePiece(piece.type, snapX, snapY, targetRot, targetFlip, piece.uid, zLevel);
+        if (!valid && (piece.type === 'tri_half' || piece.type === 'wedge_1u')) {
+          const compRot = (targetRot + 180) % 360;
+          if (canPlacePiece(piece.type, snapX, snapY, compRot, targetFlip, piece.uid, zLevel)) {
+            targetRot = compRot;
+            valid = true;
+            showToast('✨ 已自动旋转 180° 互嵌拼合！', 'success');
+          }
+        }
+        if (valid) {
+          piece.x = snapX;
+          piece.y = snapY;
+          piece.rot = targetRot;
+          piece.flip = targetFlip;
+          playWoodSound('snap');
+        } else {
+          showToast('目标位置超出托盘或与其他积木重叠', 'warn');
+        }
+      }
+
+      const svg = document.getElementById('tray-svg');
+      try {
+        if (svg.releasePointerCapture) svg.releasePointerCapture(e.pointerId);
+      } catch (err) {}
+
+      drag.active = false;
+      drag.pointerId = null;
+      drag.uid = null;
+      document.getElementById('layer-ghost').innerHTML = '';
+      refreshAllViews();
+    }
+
+    /**
+     * =========================================================================
+     * 8. 积木增删改、旋转、镜像、叠层与自动收纳
+     * =========================================================================
+     */
+    function spawnPieceToBoard(type) {
+      if (state.limitByKit && getRemainingCount(type) <= 0) {
+        showToast('该积木在当前套装中已全部取出', 'warn');
+        return;
+      }
+      const spot = findFreeSpot(type, 0, false);
+      if (!spot) {
+        showToast('托盘已满，请先挪动或收回部分积木', 'warn');
+        return;
+      }
+      const newPiece = {
+        uid: state.nextUid++,
+        type,
+        x: spot.x,
+        y: spot.y,
+        rot: spot.rot,
+        flip: spot.flip,
+        z: 0
+      };
+      state.placedPieces.push(newPiece);
+      state.selectedUid = newPiece.uid;
+      playWoodSound('snap');
+      refreshAllViews();
+    }
+
+    function rotateSelected() {
+      const piece = state.placedPieces.find(p => p.uid === state.selectedUid);
+      if (!piece) return;
+      const nextRot = (piece.rot + 90) % 360;
+      const zLevel = piece.z || 0;
+      const offsets = [[0,0], [-1,0], [0,-1], [1,0], [0,1], [-2,0], [0,-2]];
+      for (const [dx, dy] of offsets) {
+        if (canPlacePiece(piece.type, piece.x + dx, piece.y + dy, nextRot, piece.flip, piece.uid, zLevel)) {
+          piece.x += dx;
+          piece.y += dy;
+          piece.rot = nextRot;
+          playWoodSound('rotate');
+          refreshAllViews();
+          return;
+        }
+      }
+      showToast('周围空间不足，无法旋转 90°', 'warn');
+    }
+
+    function flipSelected() {
+      const piece = state.placedPieces.find(p => p.uid === state.selectedUid);
+      if (!piece) return;
+      const nextFlip = !piece.flip;
+      if (canPlacePiece(piece.type, piece.x, piece.y, piece.rot, nextFlip, piece.uid, piece.z || 0)) {
+        piece.flip = nextFlip;
+        playWoodSound('rotate');
+        refreshAllViews();
+      } else {
+        showToast('镜像后与相邻积木重叠，请先挪开空位', 'warn');
+      }
+    }
+
+    function stackSelectedLayer() {
+      const piece = state.placedPieces.find(p => p.uid === state.selectedUid);
+      if (!piece) return;
+      const step = piece.type === 'tile_half' ? 0.5 : 1;
+      const maxZ = 2;
+      let nextZ = (piece.z || 0) + step;
+      if (nextZ > maxZ + 0.01) nextZ = 0;
+
+      if (canPlacePiece(piece.type, piece.x, piece.y, piece.rot, piece.flip, piece.uid, nextZ)) {
+        piece.z = Math.round(nextZ * 10) / 10;
+        playWoodSound('rotate');
+        refreshAllViews();
+        showToast(piece.z > 0 ? `已叠高至 +${piece.z}u 高度层（切换 3D 立体可侧视观察）` : '已放回底层 (0u)');
+      } else {
+        showToast('目标高度层已有积木占领，请先挪开或换层', 'warn');
+      }
+    }
+
+    function duplicateSelected() {
+      const piece = state.placedPieces.find(p => p.uid === state.selectedUid);
+      if (!piece) return;
+      if (state.limitByKit && getRemainingCount(piece.type) <= 0) {
+        showToast('当前套装中该型号积木已无剩余', 'warn');
+        return;
+      }
+      const zLevel = piece.z || 0;
+      if (piece.type === 'tri_half' || piece.type === 'wedge_1u') {
+        const compRot = (piece.rot + 180) % 360;
+        if (canPlacePiece(piece.type, piece.x, piece.y, compRot, piece.flip, null, zLevel)) {
+          const np = { uid: state.nextUid++, type: piece.type, x: piece.x, y: piece.y, rot: compRot, flip: piece.flip, z: zLevel };
+          state.placedPieces.push(np);
+          state.selectedUid = np.uid;
+          playWoodSound('snap');
+          refreshAllViews();
+          return;
+        }
+      }
+      const spot = findFreeSpot(piece.type, piece.rot, piece.flip);
+      if (!spot) {
+        showToast('托盘空间已满', 'warn');
+        return;
+      }
+      const np = { uid: state.nextUid++, type: piece.type, x: spot.x, y: spot.y, rot: spot.rot, flip: spot.flip, z: 0 };
+      state.placedPieces.push(np);
+      state.selectedUid = np.uid;
+      playWoodSound('snap');
+      refreshAllViews();
+    }
+
+    function removeSelected() {
+      if (state.selectedUid === null) return;
+      state.placedPieces = state.placedPieces.filter(p => p.uid !== state.selectedUid);
+      state.selectedUid = null;
+      playWoodSound('remove');
+      refreshAllViews();
+    }
+
+    /**
+     * 模拟实体收纳归位：把当前套装所有积木紧凑排布进 20×16cm 原木托盘
+     */
+    function packCurrentKitToTray() {
+      const inv = getActiveInventory();
+      state.limitByKit = true;
+      updateLimitButtonUI();
+      state.placedPieces = [];
+      state.selectedUid = null;
+
+      // 按大件到小件排序，优先放入矩形与大扁板，三角/楔形自动互嵌成矩形
+      const sortOrder = ['flat_8u', 'flat_4u', 'bar_5u', 'bar_4u', 'bar_3u', 'bar_2u', 'cube_1u', 'wedge_1u', 'tri_half', 'tile_half'];
+      const queue = [];
+      for (const type of sortOrder) {
+        const count = inv[type] || 0;
+        for (let i = 0; i < count; i++) queue.push(type);
+      }
+
+      let unplaced = 0;
+      for (const type of queue) {
+        // 三角柱/楔形优先与同类互嵌填满空缺
+        let placed = false;
+        if (type === 'tri_half' || type === 'wedge_1u') {
+          for (const existing of state.placedPieces) {
+            if (existing.type !== type) continue;
+            const compRot = (existing.rot + 180) % 360;
+            if (canPlacePiece(type, existing.x, existing.y, compRot, existing.flip, null, existing.z || 0)) {
+              state.placedPieces.push({ uid: state.nextUid++, type, x: existing.x, y: existing.y, rot: compRot, flip: existing.flip, z: existing.z || 0 });
+              placed = true;
+              break;
+            }
+          }
+        }
+        if (placed) continue;
+
+        // 依次尝试底层 0 和叠层 1
+        for (const z of [0, 1]) {
+          for (let y = 0; y < TRAY_H && !placed; y++) {
+            for (let x = 0; x < TRAY_W && !placed; x++) {
+              for (const rot of [0, 90]) {
+                if (canPlacePiece(type, x, y, rot, false, null, z)) {
+                  state.placedPieces.push({ uid: state.nextUid++, type, x, y, rot, flip: false, z });
+                  placed = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (placed) break;
+        }
+        if (!placed) unplaced++;
+      }
+
+      playWoodSound('success');
+      refreshAllViews();
+      showToast(
+        unplaced === 0
+          ? `📦 已模拟收纳：${state.placedPieces.length} 块原木积木全部紧凑归位！`
+          : `📦 已归位 ${state.placedPieces.length} 块，余 ${unplaced} 块可叠放至顶层`,
+        'success'
+      );
+    }
+
+    /**
+     * =========================================================================
+     * 9. 实时数感等价洞察引擎
+     * =========================================================================
+     */
+    function updateEquivalencyPanel() {
+      const pieces = state.placedPieces;
+      const totalU = Math.round(pieces.reduce((s, p) => s + (PIECE_DEFS[p.type]?.volume || 0), 0) * 10) / 10;
+      const fillPct = Math.min(100, Math.round((totalU / (TRAY_W * TRAY_H)) * 100));
+
+      document.getElementById('stat-total-u').textContent = String(totalU);
+      document.getElementById('stat-volume-cm').textContent = `${Math.round(totalU * 8 * 10) / 10} cm³`;
+      document.getElementById('stat-fill-pct').textContent = String(fillPct);
+      document.getElementById('stat-piece-count').textContent = `共 ${pieces.length} 块`;
+
+      const insights = [];
+      const countBy = (t) => pieces.filter(p => p.type === t).length;
+
+      // 检测互嵌三角柱合成的 1u 立方体
+      const triCells = new Map();
+      pieces.filter(p => p.type === 'tri_half').forEach(p => {
+        const key = `${p.x},${p.y},${p.z || 0}`;
+        triCells.set(key, (triCells.get(key) || 0) + 1);
+      });
+      const pairedTris = [...triCells.values()].filter(v => v >= 2).length;
+      if (pairedTris > 0) {
+        insights.push({
+          tag: '几何互嵌',
+          eq: `${pairedTris * 2} × 三角柱 = ${pairedTris} × 1u 立方体`,
+          desc: '对角切开的两半拼合后，面积与体积完全守恒。'
+        });
+      }
+
+      // 检测互嵌楔形合成的 2u 长方体
+      const wedgeCells = new Map();
+      pieces.filter(p => p.type === 'wedge_1u').forEach(p => {
+        const key = `${p.x},${p.y},${p.z || 0}`;
+        wedgeCells.set(key, (wedgeCells.get(key) || 0) + 1);
+      });
+      const pairedWedges = [...wedgeCells.values()].filter(v => v >= 2).length;
+      if (pairedWedges > 0) {
+        insights.push({
+          tag: '斜切复原',
+          eq: `${pairedWedges * 2} × 楔形 = ${pairedWedges} × 2u 长方体`,
+          desc: '每个 2u 斜切楔形体积正好等于 1 个 2cm 立方体。'
+        });
+      }
+
+      // 检测叠放薄片合成的 1u 立方体
+      const tileCols = new Map();
+      pieces.filter(p => p.type === 'tile_half').forEach(p => {
+        const key = `${p.x},${p.y}`;
+        tileCols.set(key, (tileCols.get(key) || 0) + 1);
+      });
+      const stackedTiles = [...tileCols.values()].filter(v => v >= 2).length;
+      if (stackedTiles > 0) {
+        insights.push({
+          tag: '高度等分',
+          eq: `${stackedTiles * 2} × 薄片(1cm) = ${stackedTiles} × 立方体(2cm)`,
+          desc: '切换至 3D 视图侧看，直观理解 1/2 + 1/2 = 1。'
+        });
+      }
+
+      // 数量等价关系
+      if (countBy('cube_1u') >= 2 && countBy('bar_2u') >= 1) {
+        insights.push({
+          tag: '长度守恒',
+          eq: '2 × 1u 立方体 = 1 × 2u 长方体',
+          desc: '并排长度都是 4cm，体积都是 16cm³。'
+        });
+      }
+      if (countBy('bar_2u') >= 2 && (countBy('bar_4u') >= 1 || countBy('flat_4u') >= 1)) {
+        insights.push({
+          tag: '形态守恒',
+          eq: '2 × 2u 长方体 = 4u 长条 / 方扁块',
+          desc: '形状从细长变成方形，总当量稳稳保持 4u。'
+        });
+      }
+      if (totalU >= 5 && countBy('bar_5u') >= 1) {
+        insights.push({
+          tag: '凑十锚点',
+          eq: '5u 标尺条 = 10cm（半个木盒宽）',
+          desc: '可以用 4+1、3+2 或 2+2+1 与它比长短。'
+        });
+      }
+
+      const stackedCount = pieces.filter(p => (p.z || 0) > 0).length;
+      if (stackedCount > 0) {
+        insights.push({
+          tag: '3D 空间',
+          eq: `已有 ${stackedCount} 块叠高至上层`,
+          desc: '切换上方「3D 原木立体」旋转视角查看立体结构。'
+        });
+      }
+
+      document.getElementById('equiv-badge').textContent = `${insights.length} 项`;
+      const listEl = document.getElementById('equiv-list');
+      if (insights.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-3.5 rounded-2xl bg-white border border-dashed border-[#DFD2C0] text-center text-[11px] text-[#8A7561] leading-relaxed">
+            试着放入 <strong>2 个立方体 + 1 根 2u 长条</strong>，或将 <strong>2 个对角三角柱</strong> 拖拽到同一格，系统将自动点亮数感等价关系。
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = insights.map(item => `
+          <div class="p-3 rounded-2xl bg-white border border-[#E5DACB] shadow-sm">
+            <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EDF3F0] text-sage mb-1">${item.tag}</span>
+            <div class="text-xs font-bold font-mono text-walnut">${item.eq}</div>
+            <p class="text-[11px] text-[#7D6652] mt-0.5 leading-snug">${item.desc}</p>
+          </div>
+        `).join('');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 10. 闯关任务进度精确采样验证（仅判定底层 z=0 积木，避免空中堆叠作弊）
+     * =========================================================================
+     */
+    function evaluateChallenge() {
+      const ch = getCurrentChallenge();
+      if (!ch) return;
+      const b = getPolyBounds(ch.targetPoly);
+      const step = 0.2;
+      let totalSamples = 0;
+      let coveredSamples = 0;
+      let hasOutOfTargetOverlap = false;
+
+      // 仅对贴合底面的积木（z ≈ 0）做平面轮廓判定
+      const basePieces = state.placedPieces.filter(p => (p.z || 0) < 0.01);
+      const piecePolys = basePieces.map(p => ({
+        piece: p,
+        poly: getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip)
+      }));
+
+      const insideSet = new Set();
+
+      for (let y = b.minY + 0.117; y < b.maxY; y += step) {
+        for (let x = b.minX + 0.073; x < b.maxX; x += step) {
+          if (pointInPolygon(x, y, ch.targetPoly)) {
+            totalSamples++;
+            for (const item of piecePolys) {
+              if (pointInPolygon(x, y, item.poly)) {
+                coveredSamples++;
+                insideSet.add(item.piece);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      for (const p of insideSet) {
+        const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+        const pb = getPolyBounds(poly);
+        for (let y = pb.minY + 0.117; y < pb.maxY; y += step) {
+          for (let x = pb.minX + 0.073; x < pb.maxX; x += step) {
+            if (pointInPolygon(x, y, poly) && !pointInPolygon(x, y, ch.targetPoly)) {
+              hasOutOfTargetOverlap = true;
+            }
+          }
+        }
+      }
+
+      const pct = totalSamples > 0 ? Math.round((coveredSamples / totalSamples) * 100) : 0;
+      document.getElementById('challenge-progress-bar').style.width = `${pct}%`;
+      document.getElementById('challenge-progress-text').textContent =
+        hasOutOfTargetOverlap && pct >= 90 ? `填充 ${pct}% · 有超出虚线` : `填充度 ${pct}%`;
+
+      if (pct >= 98 && !hasOutOfTargetOverlap) {
+        const extra = ch.checkExtra(Array.from(insideSet));
+        if (extra.ok) {
+          if (!state.challengeSolved) {
+            state.challengeSolved = true;
+            state.solvedChallenges.add(ch.id);
+            playWoodSound('success');
+            showToast(`🎉 ${extra.msg}`, 'success');
+            updateChallengeUI();
+            renderChallengeLayer();
+          }
+        } else {
+          state.challengeSolved = false;
+          showToast(extra.msg, 'warn');
+        }
+      } else {
+        state.challengeSolved = false;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 11. 分龄 2D/3D 等价演示引擎
+     * =========================================================================
+     */
+    function renderDemoBanner() {
+      document.querySelectorAll('.demo-age-tab').forEach(btn => {
+        const active = btn.dataset.age === state.demoAgeGroup;
+        btn.className = `demo-age-tab px-2.5 py-1 rounded-md text-[11px] transition ${
+          active ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450] hover:text-walnut'
+        }`;
+      });
+
+      const list = DEMOS_BY_AGE[state.demoAgeGroup] || DEMOS_BY_AGE['3-4'];
+      const grid = document.getElementById('demo-buttons-grid');
+      grid.innerHTML = list.map(demo => {
+        const is3d = demo.dim === '3D';
+        return `
+          <button type="button" data-demo-id="${demo.id}"
+            class="demo-item-btn p-2.5 rounded-xl text-left border transition flex items-start justify-between gap-2 ${
+              is3d
+                ? 'bg-[#F2F7F5] hover:bg-[#E4EFEA] border-[#C9DFD5]'
+                : 'bg-linen hover:bg-[#ECE2D3] border-[#E5DACB]'
+            }">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-walnut truncate">${demo.title}</div>
+              <div class="text-[10px] text-[#7D6652] mt-0.5 leading-snug">${demo.subtitle}</div>
+            </div>
+            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shrink-0 ${
+              is3d ? 'bg-sage text-white' : 'bg-white text-timber border border-[#DFD2C0]'
+            }">${demo.dim}</span>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.demo-item-btn').forEach(btn => {
+        btn.addEventListener('click', () => loadEquivalencyDemoById(btn.dataset.demoId));
+      });
+    }
+
+    function loadEquivalencyDemoById(demoId) {
+      let targetDemo = null;
+      for (const group of Object.values(DEMOS_BY_AGE)) {
+        const found = group.find(d => d.id === demoId);
+        if (found) { targetDemo = found; break; }
+      }
+      if (!targetDemo) return;
+
+      state.limitByKit = false;
+      updateLimitButtonUI();
+      state.placedPieces = targetDemo.pieces.map(p => ({
+        uid: state.nextUid++,
+        type: p.type,
+        x: p.x,
+        y: p.y,
+        rot: p.rot || 0,
+        flip: Boolean(p.flip),
+        z: p.z || 0
+      }));
+      state.selectedUid = null;
+
+      if (targetDemo.dim === '3D') {
+        setViewMode('3d');
+        if (targetDemo.cam) {
+          threeState.orbit.theta = targetDemo.cam.theta;
+          threeState.orbit.phi = targetDemo.cam.phi;
+          threeState.orbit.radius = targetDemo.cam.radius;
+          if (threeState.camera) updateThreeCamera();
+        }
+      } else {
+        setViewMode('2d');
+      }
+
+      playWoodSound('snap');
+      showToast(targetDemo.toast, 'success');
+      refreshAllViews();
+    }
+
+    /**
+     * =========================================================================
+     * 12. Three.js 3D 原木立体场景（程序化木纹贴图，鼠标/触控旋转，安全容错）
+     * =========================================================================
+     */
+    function createWoodCanvasTexture(woodKey) {
+      const meta = WOOD_META[woodKey] || WOOD_META.beech;
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = meta.fill;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = meta.grain;
+      ctx.globalAlpha = 0.28;
+      for (let i = 0; i < 24; i++) {
+        ctx.lineWidth = (i % 3) + 0.8;
+        ctx.beginPath();
+        const yBase = (i / 24) * 128;
+        ctx.moveTo(0, yBase);
+        ctx.bezierCurveTo(42, yBase + Math.sin(i) * 4, 86, yBase - Math.cos(i) * 4, 128, yBase + (i % 2 === 0 ? 2 : -2));
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(0.35, 0.35);
+      return tex;
+    }
+
+    function initThreeScene() {
+      if (threeState.initialized || threeState.failed) return;
+      const wrap = document.getElementById('three-canvas-wrap');
+      const fallback = document.getElementById('three-fallback');
+      if (!wrap) return;
+
+      if (typeof THREE === 'undefined') {
+        threeState.failed = true;
+        if (fallback) fallback.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        const w = Math.max(240, wrap.clientWidth || 520);
+        const h = Math.max(192, wrap.clientHeight || 416);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xEFE8DC);
+
+        const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 100);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        wrap.appendChild(renderer.domElement);
+
+        // 柔和自然光 + 暖色主光
+        scene.add(new THREE.AmbientLight(0xFFF8EE, 0.72));
+        const dirLight = new THREE.DirectionalLight(0xFFF5E6, 0.82);
+        dirLight.position.set(7, 13, 8);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0xD6E4E8, 0.3);
+        fillLight.position.set(-8, 6, -6);
+        scene.add(fillLight);
+
+        // 材质库（程序化木纹，无外部 URL）
+        for (const woodKey of Object.keys(WOOD_META)) {
+          threeState.materials[woodKey] = new THREE.MeshStandardMaterial({
+            map: createWoodCanvasTexture(woodKey),
+            roughness: 0.68,
+            metalness: 0.04
+          });
+        }
+
+        // 原木托盘底座 (10u × 8u) 与外框
+        const trayMat = new THREE.MeshStandardMaterial({ color: 0xDFCBB0, roughness: 0.82 });
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0xB8936A, roughness: 0.75 });
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(TRAY_W + 0.1, 0.3, TRAY_H + 0.1), trayMat);
+        baseMesh.position.y = -0.15;
+        baseMesh.receiveShadow = true;
+        scene.add(baseMesh);
+
+        // 四周低矮围边
+        const wallH = 0.5;
+        const wallT = 0.25;
+        const walls = [
+          [TRAY_W + wallT * 2, wallH, wallT, 0, wallH / 2 - 0.1, -(TRAY_H / 2 + wallT / 2)],
+          [TRAY_W + wallT * 2, wallH, wallT, 0, wallH / 2 - 0.1, TRAY_H / 2 + wallT / 2],
+          [wallT, wallH, TRAY_H, -(TRAY_W / 2 + wallT / 2), wallH / 2 - 0.1, 0],
+          [wallT, wallH, TRAY_H, TRAY_W / 2 + wallT / 2, wallH / 2 - 0.1, 0]
+        ];
+        for (const [gw, gh, gd, px, py, pz] of walls) {
+          const wm = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), frameMat);
+          wm.position.set(px, py, pz);
+          wm.receiveShadow = true;
+          wm.castShadow = true;
+          scene.add(wm);
+        }
+
+        // 1u 网格辅助线
+        const gridLineMat = new THREE.LineBasicMaterial({ color: 0xBDA381, transparent: true, opacity: 0.45 });
+        const gridPts = [];
+        for (let x = 0; x <= TRAY_W; x++) {
+          const wx = x - TRAY_W / 2;
+          gridPts.push(new THREE.Vector3(wx, 0.012, -TRAY_H / 2), new THREE.Vector3(wx, 0.012, TRAY_H / 2));
+        }
+        for (let y = 0; y <= TRAY_H; y++) {
+          const wz = y - TRAY_H / 2;
+          gridPts.push(new THREE.Vector3(-TRAY_W / 2, 0.012, wz), new THREE.Vector3(TRAY_W / 2, 0.012, wz));
+        }
+        const gridGeom = new THREE.BufferGeometry().setFromPoints(gridPts);
+        scene.add(new THREE.LineSegments(gridGeom, gridLineMat));
+
+        const piecesGroup = new THREE.Group();
+        scene.add(piecesGroup);
+
+        threeState.scene = scene;
+        threeState.camera = camera;
+        threeState.renderer = renderer;
+        threeState.piecesGroup = piecesGroup;
+        threeState.initialized = true;
+
+        updateThreeCamera();
+        bindThreeOrbitEvents(renderer.domElement);
+      } catch (err) {
+        threeState.failed = true;
+        if (fallback) fallback.classList.remove('hidden');
+      }
+    }
+
+    function updateThreeCamera() {
+      if (!threeState.camera) return;
+      const { theta, phi, radius } = threeState.orbit;
+      const sinPhi = Math.sin(phi);
+      threeState.camera.position.set(
+        radius * sinPhi * Math.sin(theta),
+        radius * Math.cos(phi),
+        radius * sinPhi * Math.cos(theta)
+      );
+      threeState.camera.lookAt(0, 0.35, 0);
+    }
+
+    function bindThreeOrbitEvents(dom) {
+      const startDrag = (cx, cy) => {
+        threeState.orbit.dragging = true;
+        threeState.orbit.lastX = cx;
+        threeState.orbit.lastY = cy;
+      };
+      const moveDrag = (cx, cy) => {
+        if (!threeState.orbit.dragging) return;
+        const dx = cx - threeState.orbit.lastX;
+        const dy = cy - threeState.orbit.lastY;
+        threeState.orbit.lastX = cx;
+        threeState.orbit.lastY = cy;
+        threeState.orbit.theta -= dx * 0.008;
+        threeState.orbit.phi = Math.max(0.28, Math.min(1.42, threeState.orbit.phi - dy * 0.008));
+        updateThreeCamera();
+      };
+      const endDrag = () => { threeState.orbit.dragging = false; };
+
+      dom.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY));
+      window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+      window.addEventListener('mouseup', endDrag);
+
+      dom.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) startDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      dom.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1) {
+          moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      dom.addEventListener('touchend', endDrag);
+
+      dom.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        threeState.orbit.radius = Math.max(5.5, Math.min(22, threeState.orbit.radius + e.deltaY * 0.01));
+        updateThreeCamera();
+      }, { passive: false });
+    }
+
+    function resizeThreeCanvas() {
+      if (!threeState.initialized || !threeState.renderer || !threeState.camera) return;
+      const wrap = document.getElementById('three-canvas-wrap');
+      if (!wrap) return;
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      if (w > 0 && h > 0) {
+        threeState.camera.aspect = w / h;
+        threeState.camera.updateProjectionMatrix();
+        threeState.renderer.setSize(w, h);
+      }
+    }
+
+    function rebuildThreePieces() {
+      if (!threeState.initialized || !threeState.piecesGroup) return;
+      const group = threeState.piecesGroup;
+
+      while (group.children.length > 0) {
+        const child = group.children.pop();
+        if (child.geometry) child.geometry.dispose();
+      }
+
+      const bevel = 0.04;
+      for (const p of state.placedPieces) {
+        const def = PIECE_DEFS[p.type];
+        if (!def) continue;
+        const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+        if (poly.length < 3) continue;
+
+        // 转换到 Three.js 坐标系：sx = x - TRAY_W/2, sy = -(y - TRAY_H/2)
+        // rotation.x = -Math.PI/2 后 => world (sx, extrusionZ, -sy) = (x-5, height, y-4)
+        let pts = poly.map(([vx, vy]) => [vx - TRAY_W / 2, -(vy - TRAY_H / 2)]);
+        // 统一转为逆时针绕序，确保法线与倒角正确
+        let signedArea = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const [x1, y1] = pts[i];
+          const [x2, y2] = pts[(i + 1) % pts.length];
+          signedArea += x1 * y2 - x2 * y1;
+        }
+        if (signedArea < 0) pts = pts.reverse();
+
+        // 轻微内缩以保留倒角缝隙质感（防止相邻木块视觉穿插）
+        const cx = pts.reduce((s, v) => s + v[0], 0) / pts.length;
+        const cy = pts.reduce((s, v) => s + v[1], 0) / pts.length;
+        const shape = new THREE.Shape();
+        pts.forEach(([px, py], idx) => {
+          const sx = cx + (px - cx) * 0.96;
+          const sy = cy + (py - cy) * 0.96;
+          if (idx === 0) shape.moveTo(sx, sy);
+          else shape.lineTo(sx, sy);
+        });
+        shape.closePath();
+
+        const heightU = getPieceHeightU(p.type);
+        const geom = new THREE.ExtrudeGeometry(shape, {
+          depth: Math.max(0.08, heightU - bevel * 2),
+          bevelEnabled: true,
+          bevelThickness: bevel,
+          bevelSize: bevel * 0.65,
+          bevelSegments: 2
+        });
+
+        const mesh = new THREE.Mesh(geom, threeState.materials[def.wood] || threeState.materials.beech);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.y = (p.z || 0) + bevel + 0.01;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
+    }
+
+    function animateThreeLoop() {
+      threeState.rafId = requestAnimationFrame(animateThreeLoop);
+      if (state.viewMode === '3d' && threeState.initialized && threeState.renderer && threeState.scene && threeState.camera) {
+        threeState.renderer.render(threeState.scene, threeState.camera);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 13. 实体 × 数字伴学联动卡弹窗
+     * =========================================================================
+     */
+    function openCardModal() {
+      const kit = getActiveKit();
+      const svg = document.getElementById('modal-card-svg');
+      svg.innerHTML = '';
+
+      // 淡网格底
+      for (let x = 1; x < TRAY_W; x++) {
+        svg.appendChild(svgEl('line', { x1: x, y1: 0, x2: x, y2: TRAY_H, stroke: '#E4D8C7', 'stroke-width': 0.025 }));
+      }
+      for (let y = 1; y < TRAY_H; y++) {
+        svg.appendChild(svgEl('line', { x1: 0, y1: y, x2: TRAY_W, y2: y, stroke: '#E4D8C7', 'stroke-width': 0.025 }));
+      }
+
+      let cardTitle = '当前盘面轮廓任务卡';
+      let cardPrompt = '';
+      let targetU = 0;
+
+      if (state.mode === 'challenge') {
+        const ch = getCurrentChallenge();
+        cardTitle = ch.title;
+        cardPrompt = ch.desc;
+        targetU = ch.targetArea;
+        const pts = ch.targetPoly.map(p => p.join(',')).join(' ');
+        svg.appendChild(svgEl('polygon', {
+          points: pts, fill: '#D9C8B2', stroke: '#7A5B40', 'stroke-width': 0.08, 'stroke-linejoin': 'round'
+        }));
+      } else if (state.placedPieces.length > 0) {
+        cardPrompt = '家长或老师可将此轮廓打印成实体卡片，或直接点击下方「进入 Pad 1:1 实体垫板」让孩子在屏幕上用实物木块 1:1 复刻拼摆。';
+        for (const p of state.placedPieces) {
+          targetU += PIECE_DEFS[p.type].volume;
+          const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+          svg.appendChild(svgEl('polygon', {
+            points: poly.map(v => v.join(',')).join(' '),
+            fill: '#D9C8B2', stroke: '#7A5B40', 'stroke-width': 0.06, 'stroke-linejoin': 'round'
+          }));
+        }
+      } else {
+        cardPrompt = '当前托盘为空，可先摆出图案或切换到「闯关任务卡」生成专属实体任务卡。';
+      }
+
+      document.getElementById('modal-card-title').textContent = cardTitle;
+      document.getElementById('modal-card-prompt').textContent = cardPrompt;
+      document.getElementById('modal-card-kit-info').textContent = `${kit.code} · ${kit.name} (${kit.age})`;
+      document.getElementById('modal-card-target-u').textContent = `目标当量：${Math.round(targetU * 10) / 10}u`;
+
+      document.getElementById('card-modal').classList.remove('hidden');
+    }
+
+    /**
+     * =========================================================================
+     * 14. Pad 1:1 实体屏幕垫板模式 & 实体积木快速校准引擎
+     * =========================================================================
+     */
+    function measureEstimatedPxPerCm() {
+      try {
+        const probe = document.getElementById('css-cm-probe');
+        if (probe) {
+          const w = probe.getBoundingClientRect().width;
+          if (w > 150 && w < 900) {
+            return Math.round((w / 10) * 10) / 10;
+          }
+        }
+      } catch (e) {}
+      return 37.8;
+    }
+
+    function initPadCalibrationStorage() {
+      padState.estimatedPxPerCm = measureEstimatedPxPerCm();
+      try {
+        const saved = localStorage.getItem('moduwood_px_per_cm');
+        if (saved && !Number.isNaN(parseFloat(saved))) {
+          padState.pxPerCm = Math.max(20, Math.min(80, parseFloat(saved)));
+          padState.calibrated = true;
+        } else {
+          padState.pxPerCm = padState.estimatedPxPerCm;
+        }
+      } catch (e) {
+        padState.pxPerCm = padState.estimatedPxPerCm;
+      }
+    }
+
+    function savePadCalibration(pxPerCm) {
+      padState.pxPerCm = Math.max(20, Math.min(80, Math.round(pxPerCm * 10) / 10));
+      padState.calibrated = true;
+      try {
+        localStorage.setItem('moduwood_px_per_cm', String(padState.pxPerCm));
+      } catch (e) {}
+    }
+
+    function openPadMode(preferredSource = 'challenge') {
+      padState.open = true;
+      padState.source = preferredSource;
+      padState.locked = false;
+      document.getElementById('pad-mode-overlay').classList.remove('hidden');
+      document.getElementById('pad-hud-bar').classList.remove('hidden');
+      document.getElementById('pad-unlock-bar').classList.add('hidden');
+      document.body.style.overflow = 'hidden';
+
+      renderPadStage();
+
+      if (!padState.calibrated) {
+        openPadCalibrationModal();
+      }
+    }
+
+    function closePadMode() {
+      padState.open = false;
+      document.getElementById('pad-mode-overlay').classList.add('hidden');
+      document.getElementById('pad-calib-modal').classList.add('hidden');
+      document.body.style.overflow = '';
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    function toggleNativeFullscreen() {
+      const overlay = document.getElementById('pad-mode-overlay');
+      try {
+        if (!document.fullscreenElement) {
+          if (overlay.requestFullscreen) {
+            overlay.requestFullscreen().catch(() => {
+              showToast('当前环境已铺满视口全屏显示', 'dark');
+            });
+          } else {
+            showToast('当前环境已铺满视口全屏显示', 'dark');
+          }
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (e) {
+        showToast('当前环境已铺满视口全屏显示', 'dark');
+      }
+    }
+
+    function renderPadStage() {
+      const kit = getActiveKit();
+      const pxPerU = padState.pxPerCm * 2;
+      const svg = document.getElementById('pad-svg');
+      const frame = document.getElementById('pad-physical-frame');
+
+      document.querySelectorAll('.pad-src-btn').forEach(btn => {
+        const active = btn.dataset.padSrc === padState.source;
+        btn.className = `pad-src-btn px-2.5 py-1 rounded-lg transition ${
+          active ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450]'
+        }`;
+      });
+      document.getElementById('pad-nav-group').classList.toggle('hidden', padState.source !== 'challenge');
+
+      document.getElementById('pad-kit-badge').textContent = kit.age.split('·')[0].trim();
+      document.getElementById('pad-scale-readout').textContent =
+        `1:1 实体比例：1u (2.0cm) = ${pxPerU.toFixed(1)} px${padState.calibrated ? '（已校准）' : '（系统估算，建议点击校准）'}`;
+
+      const list = getFilteredChallenges();
+      const ch = getCurrentChallenge();
+      const levelMeta = LEVEL_META[ch.level] || LEVEL_META[1];
+
+      let minX = 0, minY = 0, maxX = TRAY_W, maxY = TRAY_H;
+
+      if (padState.source === 'challenge') {
+        document.getElementById('pad-level-badge').className = `px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${levelMeta.bg} ${levelMeta.text}`;
+        document.getElementById('pad-level-badge').textContent = levelMeta.label;
+        document.getElementById('pad-card-title').textContent = ch.title;
+        document.getElementById('pad-card-desc').textContent = ch.desc;
+        document.getElementById('pad-card-index').textContent = `${state.challengeIdx + 1}/${Math.max(1, list.length)}`;
+
+        if (padState.compactFrame) {
+          const b = getPolyBounds(ch.targetPoly);
+          minX = Math.max(0, Math.floor(b.minX) - 0.5);
+          minY = Math.max(0, Math.floor(b.minY) - 0.5);
+          maxX = Math.min(TRAY_W, Math.ceil(b.maxX) + 0.5);
+          maxY = Math.min(TRAY_H, Math.ceil(b.maxY) + 0.5);
+        }
+      } else {
+        document.getElementById('pad-level-badge').className = 'px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 bg-[#EDF3F0] text-sage';
+        document.getElementById('pad-level-badge').textContent = '自定义盘面';
+        document.getElementById('pad-card-title').textContent = '当前托盘 1:1 实木对照垫板';
+        document.getElementById('pad-card-desc').textContent = state.placedPieces.length > 0
+          ? '直接把实体原木积木叠放在下方 1:1 轮廓上，复刻你在网页托盘上设计的图形！'
+          : '当前托盘还没有积木，可先返回工坊摆出图案，或切换到「任务卡」模式直接玩 11–12 道分级任务。';
+
+        if (padState.compactFrame && state.placedPieces.length > 0) {
+          let bx1 = Infinity, by1 = Infinity, bx2 = -Infinity, by2 = -Infinity;
+          for (const p of state.placedPieces) {
+            const pb = getPolyBounds(getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip));
+            bx1 = Math.min(bx1, pb.minX); by1 = Math.min(by1, pb.minY);
+            bx2 = Math.max(bx2, pb.maxX); by2 = Math.max(by2, pb.maxY);
+          }
+          minX = Math.max(0, Math.floor(bx1) - 0.5);
+          minY = Math.max(0, Math.floor(by1) - 0.5);
+          maxX = Math.min(TRAY_W, Math.ceil(bx2) + 0.5);
+          maxY = Math.min(TRAY_H, Math.ceil(by2) + 0.5);
+        }
+      }
+
+      const viewW = Math.max(1, maxX - minX);
+      const viewH = Math.max(1, maxY - minY);
+      const pixelW = Math.round(viewW * pxPerU);
+      const pixelH = Math.round(viewH * pxPerU);
+
+      svg.setAttribute('viewBox', `${minX} ${minY} ${viewW} ${viewH}`);
+      svg.style.width = `${pixelW}px`;
+      svg.style.height = `${pixelH}px`;
+      frame.style.padding = `${Math.max(10, Math.round(padState.pxPerCm * 0.4))}px`;
+      svg.innerHTML = '';
+
+      for (let x = Math.ceil(minX); x <= Math.floor(maxX); x++) {
+        svg.appendChild(svgEl('line', {
+          x1: x, y1: minY, x2: x, y2: maxY,
+          stroke: '#E4D8C7', 'stroke-width': 0.025, 'stroke-dasharray': '0.08 0.08'
+        }));
+      }
+      for (let y = Math.ceil(minY); y <= Math.floor(maxY); y++) {
+        svg.appendChild(svgEl('line', {
+          x1: minX, y1: y, x2: maxX, y2: y,
+          stroke: '#E4D8C7', 'stroke-width': 0.025, 'stroke-dasharray': '0.09 0.09'
+        }));
+      }
+
+      if (padState.source === 'challenge') {
+        const pts = ch.targetPoly.map(p => p.join(',')).join(' ');
+        svg.appendChild(svgEl('polygon', {
+          points: pts,
+          fill: 'rgba(200, 118, 69, 0.10)',
+          stroke: '#4A3321',
+          'stroke-width': 0.065,
+          'stroke-linejoin': 'round'
+        }));
+
+        if (padState.showHints && ch.hintLines) {
+          for (const [p1, p2] of ch.hintLines) {
+            svg.appendChild(svgEl('line', {
+              x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1],
+              stroke: '#C87645', 'stroke-width': 0.04, 'stroke-dasharray': '0.12 0.09'
+            }));
+          }
+        }
+
+        if (padState.showSolution && ch.solutionPieces) {
+          for (const sp of ch.solutionPieces) {
+            const poly = getTransformedPoly(sp.type, sp.x, sp.y, sp.rot || 0, Boolean(sp.flip));
+            svg.appendChild(svgEl('polygon', {
+              points: poly.map(v => v.join(',')).join(' '),
+              fill: WOOD_META[PIECE_DEFS[sp.type].wood].fill,
+              'fill-opacity': '0.40',
+              stroke: '#6E4E34',
+              'stroke-width': 0.04,
+              'stroke-linejoin': 'round'
+            }));
+          }
+        }
+
+        const tb = getPolyBounds(ch.targetPoly);
+        document.getElementById('pad-physical-size-tag').textContent =
+          `目标轮廓实寸：${(tb.w * 2).toFixed(1)}cm × ${(tb.h * 2).toFixed(1)}cm（总当量 ${ch.targetArea}u）`;
+      } else {
+        let totalU = 0;
+        for (const p of state.placedPieces) {
+          totalU += PIECE_DEFS[p.type].volume;
+          const poly = getTransformedPoly(p.type, p.x, p.y, p.rot, p.flip);
+          svg.appendChild(svgEl('polygon', {
+            points: poly.map(v => v.join(',')).join(' '),
+            fill: padState.showSolution ? WOOD_META[PIECE_DEFS[p.type].wood].fill : 'rgba(200, 118, 69, 0.12)',
+            'fill-opacity': padState.showSolution ? '0.45' : '1',
+            stroke: '#4A3321',
+            'stroke-width': 0.055,
+            'stroke-linejoin': 'round'
+          }));
+        }
+        document.getElementById('pad-physical-size-tag').textContent =
+          `当前垫板区实寸：${(viewW * 2).toFixed(1)}cm × ${(viewH * 2).toFixed(1)}cm（已摆 ${Math.round(totalU * 10) / 10}u）`;
+      }
+
+      document.getElementById('btn-pad-hints').className = padState.showHints
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-[#FDF1E8] border border-terracotta text-terracotta'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-[#DFD2C0] text-timber hover:bg-parchment';
+      document.getElementById('btn-pad-solution').className = padState.showSolution
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-[#EDF3F0] border border-sage text-sage'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-[#DFD2C0] text-timber hover:bg-parchment';
+    }
+
+    function openPadCalibrationModal() {
+      const modal = document.getElementById('pad-calib-modal');
+      modal.classList.remove('hidden');
+
+      const dpr = (window.devicePixelRatio || 1).toFixed(2);
+      document.getElementById('calib-device-info').textContent =
+        `视口 ${window.innerWidth}×${window.innerHeight}px · DPR ${dpr} · 系统理论 1cm ≈ ${padState.estimatedPxPerCm}px`;
+
+      renderCalibrationCandidates();
+      updateCalibrationLivePreview();
+    }
+
+    function renderCalibrationCandidates() {
+      const grid = document.getElementById('calib-candidates-grid');
+      const base2cmPx = padState.estimatedPxPerCm * 2;
+      const multipliers = [0.76, 0.86, 0.96, 1.04, 1.14, 1.26, 1.40];
+      const current2cmPx = padState.pxPerCm * 2;
+
+      grid.innerHTML = multipliers.map((m, idx) => {
+        const sizePx = Math.round(base2cmPx * m);
+        const isClosest = Math.abs(sizePx - current2cmPx) <= 4;
+        return `
+          <button type="button" data-cand-px="${sizePx}"
+            class="calib-option flex flex-col items-center gap-1.5 p-2 rounded-2xl border-2 ${
+              isClosest ? 'border-sage bg-[#EDF3F0]' : 'border-transparent hover:border-[#DFD2C0] bg-[#FAF7F2]'
+            }">
+            <div style="width:${sizePx}px;height:${sizePx}px;"
+              class="rounded-lg bg-gradient-to-br from-[#EED2A7] to-[#D9B17A] border-2 ${
+                isClosest ? 'border-sage shadow-md' : 'border-[#9F7848]'
+              } flex flex-col items-center justify-center text-walnut font-mono leading-tight select-none">
+              <span class="text-[11px] font-bold">#${idx + 1}</span>
+              <span class="text-[9px] opacity-80">${sizePx}px</span>
+            </div>
+            <span class="text-[10px] font-semibold ${isClosest ? 'text-sage' : 'text-[#7A6450]'}">
+              ${isClosest ? '✓ 当前匹配' : '点选此大小'}
+            </span>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-cand-px]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const picked2cmPx = Number(btn.dataset.candPx);
+          savePadCalibration(picked2cmPx / 2);
+          playWoodSound('snap');
+          renderCalibrationCandidates();
+          updateCalibrationLivePreview();
+          renderPadStage();
+          showToast(`已匹配候选 #${picked2cmPx}px：2cm 积木 = ${picked2cmPx}px`, 'success');
+        });
+      });
+    }
+
+    function updateCalibrationLivePreview() {
+      const pxPerCm = padState.pxPerCm;
+      const px2cm = Math.round(pxPerCm * 2 * 10) / 10;
+
+      document.getElementById('calib-slider').value = String(pxPerCm);
+      document.getElementById('calib-slider-readout').textContent =
+        `1cm = ${pxPerCm.toFixed(1)}px · 2cm积木 = ${px2cm}px`;
+
+      const cubeEl = document.getElementById('calib-live-cube');
+      cubeEl.style.width = `${px2cm}px`;
+      cubeEl.style.height = `${px2cm}px`;
+
+      const barEl = document.getElementById('calib-live-bar');
+      barEl.style.width = `${px2cm * 2}px`;
+      barEl.style.height = `${px2cm}px`;
+
+      const rulerEl = document.getElementById('calib-live-ruler');
+      const totalCm = 8;
+      rulerEl.style.width = `${Math.round(pxPerCm * totalCm)}px`;
+      let ticksHtml = '';
+      for (let i = 0; i <= totalCm; i++) {
+        const left = i * pxPerCm;
+        ticksHtml += `
+          <div style="position:absolute;left:${left}px;top:0;transform:translateX(-50%);" class="flex flex-col items-center">
+            <div class="w-[1.5px] ${i % 2 === 0 ? 'h-3 bg-walnut' : 'h-2 bg-timber/70'}"></div>
+            <span class="text-[9px] font-mono text-timber mt-0.5">${i === totalCm ? i + 'cm' : i}</span>
+          </div>`;
+      }
+      rulerEl.innerHTML = ticksHtml;
+    }
+
+    /**
+     * =========================================================================
+     * 15. 状态联动与全局刷新
+     * =========================================================================
+     */
+    function updateLimitButtonUI() {
+      const btn = document.getElementById('btn-toggle-limit');
+      if (state.limitByKit) {
+        btn.textContent = '按套装限量';
+        btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-walnut text-[#FAF7F2] hover:bg-[#3A2718] shrink-0 transition';
+      } else {
+        btn.textContent = '无限探索模式';
+        btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-sage text-white hover:bg-[#3E6254] shrink-0 transition';
+      }
+    }
+
+    function updateSelectedBar() {
+      const infoEl = document.getElementById('selected-info');
+      const actionsEl = document.getElementById('selected-actions');
+      const piece = state.placedPieces.find(p => p.uid === state.selectedUid);
+
+      if (!piece) {
+        infoEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#D2C2AE]"></span><span>点击托盘中的积木可选中，支持旋转、镜像与叠层</span>`;
+        actionsEl.classList.add('opacity-40', 'pointer-events-none');
+      } else {
+        const def = PIECE_DEFS[piece.type];
+        const zTag = (piece.z || 0) > 0 ? ` · 高度+${piece.z}u` : '';
+        infoEl.innerHTML = `
+          <span class="w-2.5 h-2.5 rounded-full bg-terracotta"></span>
+          <span class="font-bold text-walnut">${def.name}</span>
+          <span class="font-mono text-[11px] text-[#85705C]">${def.dimText}cm · ${def.volume}u${zTag}</span>
+        `;
+        actionsEl.classList.remove('opacity-40', 'pointer-events-none');
+      }
+    }
+
+    function updateChallengeUI() {
+      const kit = getActiveKit();
+      const allList = getKitChallenges();
+      const filteredList = getFilteredChallenges();
+      const ch = getCurrentChallenge();
+      if (!ch) return;
+
+      const levelMeta = LEVEL_META[ch.level] || LEVEL_META[1];
+      const solvedInKit = allList.filter(c => state.solvedChallenges.has(c.id)).length;
+
+      document.getElementById('challenge-age-tag').textContent = kit.age;
+      document.getElementById('challenge-solved-summary').textContent = `已通关 ${solvedInKit}/${allList.length}`;
+      document.getElementById('challenge-badge').textContent = `任务 ${state.challengeIdx + 1}/${filteredList.length}`;
+      document.getElementById('challenge-level-badge').className = `px-2 py-0.5 rounded-md text-[10px] font-bold ${levelMeta.bg} ${levelMeta.text}`;
+      document.getElementById('challenge-level-badge').textContent = levelMeta.label;
+      document.getElementById('challenge-title').textContent = ch.title;
+      document.getElementById('challenge-desc').textContent = ch.desc;
+      document.getElementById('btn-toggle-hint').textContent = state.showChallengeHint ? '隐藏分割线' : '参考分割线';
+
+      document.querySelectorAll('.diff-filter-btn').forEach(btn => {
+        const active = btn.dataset.diff === state.challengeDiffFilter;
+        btn.className = `diff-filter-btn px-2 py-0.5 rounded-md text-[10px] transition ${
+          active ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450] hover:text-walnut'
+        }`;
+      });
+
+      const pillsRow = document.getElementById('challenge-pills-row');
+      pillsRow.innerHTML = filteredList.map((item, idx) => {
+        const isCur = idx === state.challengeIdx;
+        const isSolved = state.solvedChallenges.has(item.id);
+        const stars = '★'.repeat(item.level);
+        return `
+          <button type="button" data-ch-idx="${idx}"
+            class="ch-pill-btn shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border transition flex items-center gap-1 ${
+              isCur
+                ? 'bg-walnut text-white border-walnut shadow-sm'
+                : isSolved
+                ? 'bg-[#EDF3F0] text-sage border-[#C6DCD1]'
+                : 'bg-linen text-timber border-[#E5DACB] hover:bg-parchment'
+            }">
+            <span>${isSolved ? '✓' : `#${idx + 1}`}</span>
+            <span class="${isCur ? 'text-amber-300' : 'text-amber-600'}">${stars}</span>
+          </button>
+        `;
+      }).join('');
+
+      pillsRow.querySelectorAll('.ch-pill-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.challengeIdx = Number(btn.dataset.chIdx);
+          state.placedPieces = [];
+          state.selectedUid = null;
+          state.challengeSolved = false;
+          updateChallengeUI();
+          refreshAllViews();
+        });
+      });
+    }
+
+    function selectKit(kitId) {
+      state.activeKitId = kitId;
+      state.limitByKit = true;
+      const kit = getActiveKit();
+      state.demoAgeGroup = kit.ageGroup || '3-4';
+      state.challengeDiffFilter = 'all';
+      state.challengeIdx = 0;
+      state.placedPieces = [];
+      state.selectedUid = null;
+      state.challengeSolved = false;
+
+      updateLimitButtonUI();
+      renderKitCards();
+      renderBOMTable();
+      updateChallengeUI();
+      renderDemoBanner();
+      refreshAllViews();
+
+      const chCount = getKitChallenges().length;
+      showToast(`已切换至 ${kit.code}「${kit.name}」(${kit.age} · ${chCount}张任务卡)`, 'dark');
+    }
+
+    function setMode(newMode) {
+      state.mode = newMode;
+      state.challengeSolved = false;
+
+      document.querySelectorAll('.mode-tab').forEach(tab => {
+        const active = tab.dataset.mode === newMode;
+        tab.className = `mode-tab px-3 py-1.5 rounded-lg text-xs transition ${
+          active ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450] hover:text-walnut'
+        }`;
+      });
+
+      document.getElementById('challenge-banner').classList.toggle('hidden', newMode !== 'challenge');
+      document.getElementById('demo-banner').classList.toggle('hidden', newMode !== 'demo');
+
+      if (newMode === 'challenge') {
+        state.placedPieces = [];
+        state.selectedUid = null;
+        setViewMode('2d');
+        updateChallengeUI();
+      } else if (newMode === 'demo') {
+        renderDemoBanner();
+        const firstDemo = (DEMOS_BY_AGE[state.demoAgeGroup] || DEMOS_BY_AGE['3-4'])[0];
+        if (firstDemo) {
+          loadEquivalencyDemoById(firstDemo.id);
+          return;
+        }
+      }
+      refreshAllViews();
+    }
+
+    function setViewMode(newView) {
+      state.viewMode = newView;
+      document.querySelectorAll('.view-tab').forEach(tab => {
+        const active = tab.dataset.view === newView;
+        tab.className = `view-tab px-3 py-1.5 rounded-lg text-xs transition ${
+          active ? 'font-semibold bg-white text-walnut shadow-sm' : 'font-medium text-[#7A6450] hover:text-walnut'
+        }`;
+      });
+
+      document.getElementById('view-2d-container').classList.toggle('hidden', newView !== '2d');
+      document.getElementById('view-3d-container').classList.toggle('hidden', newView !== '3d');
+
+      if (newView === '3d') {
+        initThreeScene();
+        resizeThreeCanvas();
+        rebuildThreePieces();
+      }
+    }
+
+    function refreshAllViews() {
+      renderPalette();
+      renderGridLayer();
+      renderChallengeLayer();
+      renderPiecesLayer();
+      updateSelectedBar();
+      updateEquivalencyPanel();
+      if (state.mode === 'challenge') {
+        evaluateChallenge();
+      }
+      if (state.viewMode === '3d') {
+        rebuildThreePieces();
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 16. 统一绑定所有 UI 事件（无重复、无悬空 DOM 引用）
+     * =========================================================================
+     */
+    function bindEvents() {
+      // 音效开关
+      document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        document.getElementById('sound-icon').textContent = state.soundEnabled ? '🔊' : '🔇';
+        document.getElementById('sound-label').textContent = state.soundEnabled ? '木质音效开' : '已静音';
+        if (state.soundEnabled) playWoodSound('rotate');
+      });
+
+      // 模式切换
+      document.querySelectorAll('.mode-tab').forEach(tab => {
+        tab.addEventListener('click', () => setMode(tab.dataset.mode));
+      });
+
+      // 2D / 3D 视图切换
+      document.querySelectorAll('.view-tab').forEach(tab => {
+        tab.addEventListener('click', () => setViewMode(tab.dataset.view));
+      });
+
+      // 网格尺、模拟收纳、清空
+      document.getElementById('btn-toggle-grid').addEventListener('click', () => {
+        state.showGrid = !state.showGrid;
+        const btn = document.getElementById('btn-toggle-grid');
+        btn.textContent = state.showGrid ? '网格尺：开' : '网格尺：关';
+        btn.className = state.showGrid
+          ? 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#EDF3F0] text-sage border border-[#C6DCD1] transition'
+          : 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-[#7A6450] border border-[#DFD2C0] transition';
+        renderGridLayer();
+      });
+      document.getElementById('btn-pack-tray').addEventListener('click', packCurrentKitToTray);
+      document.getElementById('btn-clear-board').addEventListener('click', () => {
+        state.placedPieces = [];
+        state.selectedUid = null;
+        state.challengeSolved = false;
+        playWoodSound('remove');
+        refreshAllViews();
+      });
+
+      // 限量 / 无限切换
+      document.getElementById('btn-toggle-limit').addEventListener('click', () => {
+        state.limitByKit = !state.limitByKit;
+        updateLimitButtonUI();
+        renderPalette();
+        showToast(state.limitByKit ? '已切换为按当前套装真实块数限制' : '已切换为无限探索模式');
+      });
+
+      // 方案四子盒切换
+      document.querySelectorAll('.kit4-sub-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.kit4Sub = btn.dataset.sub;
+          state.placedPieces = [];
+          state.selectedUid = null;
+          renderPalette();
+          renderBOMTable();
+          refreshAllViews();
+        });
+      });
+
+      // 2D 托盘指针拖拽事件
+      const traySvg = document.getElementById('tray-svg');
+      traySvg.addEventListener('pointerdown', onTrayPointerDown);
+      traySvg.addEventListener('pointermove', onTrayPointerMove);
+      traySvg.addEventListener('pointerup', onTrayPointerUp);
+      traySvg.addEventListener('pointercancel', onTrayPointerUp);
+
+      // 3D 重置视角
+      document.getElementById('btn-reset-3d-cam').addEventListener('click', () => {
+        threeState.orbit.theta = 0.58;
+        threeState.orbit.phi = 0.92;
+        threeState.orbit.radius = 13.5;
+        updateThreeCamera();
+      });
+
+      // 选中积木操作条
+      document.getElementById('btn-rotate').addEventListener('click', rotateSelected);
+      document.getElementById('btn-flip').addEventListener('click', flipSelected);
+      document.getElementById('btn-stack').addEventListener('click', stackSelectedLayer);
+      document.getElementById('btn-duplicate').addEventListener('click', duplicateSelected);
+      document.getElementById('btn-remove').addEventListener('click', removeSelected);
+
+      // 快捷键 R / F / Delete
+      window.addEventListener('keydown', (e) => {
+        if (padState.open) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (state.selectedUid === null) return;
+        if (e.key === 'r' || e.key === 'R') rotateSelected();
+        else if (e.key === 'f' || e.key === 'F') flipSelected();
+        else if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          removeSelected();
+        }
+      });
+
+      // 闯关任务难度筛选
+      document.querySelectorAll('.diff-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.challengeDiffFilter = btn.dataset.diff;
+          state.challengeIdx = 0;
+          state.placedPieces = [];
+          state.selectedUid = null;
+          state.challengeSolved = false;
+          updateChallengeUI();
+          refreshAllViews();
+        });
+      });
+
+      // 闯关任务上下切换与提示
+      document.getElementById('btn-prev-challenge').addEventListener('click', () => {
+        const len = getFilteredChallenges().length;
+        if (!len) return;
+        state.challengeIdx = (state.challengeIdx - 1 + len) % len;
+        state.placedPieces = [];
+        state.selectedUid = null;
+        state.challengeSolved = false;
+        updateChallengeUI();
+        refreshAllViews();
+      });
+      document.getElementById('btn-next-challenge').addEventListener('click', () => {
+        const len = getFilteredChallenges().length;
+        if (!len) return;
+        state.challengeIdx = (state.challengeIdx + 1) % len;
+        state.placedPieces = [];
+        state.selectedUid = null;
+        state.challengeSolved = false;
+        updateChallengeUI();
+        refreshAllViews();
+      });
+      document.getElementById('btn-toggle-hint').addEventListener('click', () => {
+        state.showChallengeHint = !state.showChallengeHint;
+        updateChallengeUI();
+        renderChallengeLayer();
+      });
+
+      // 分龄等价演示 Tab 切换
+      document.querySelectorAll('.demo-age-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.demoAgeGroup = btn.dataset.age;
+          renderDemoBanner();
+          const first = (DEMOS_BY_AGE[state.demoAgeGroup] || [])[0];
+          if (first) loadEquivalencyDemoById(first.id);
+        });
+      });
+
+      // 实体联动卡弹窗
+      document.getElementById('btn-open-card-modal').addEventListener('click', openCardModal);
+      document.getElementById('btn-challenge-card').addEventListener('click', openCardModal);
+      const closeModal = () => document.getElementById('card-modal').classList.add('hidden');
+      document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+      document.getElementById('btn-close-modal-2').addEventListener('click', closeModal);
+      document.getElementById('btn-copy-summary').addEventListener('click', () => {
+        const kit = getActiveKit();
+        const inv = getActiveInventory();
+        const lines = PIECE_ORDER.filter(t => (inv[t] || 0) > 0)
+          .map(t => `- ${PIECE_DEFS[t].name} (${PIECE_DEFS[t].dimText}cm, ${PIECE_DEFS[t].volume}u) × ${inv[t]}`);
+        const summary = `【木理 ModuWood · ${kit.code} ${kit.name}】\n适龄：${kit.age}\n核心数感：${kit.highlights}\n配件清单：\n${lines.join('\n')}`;
+        const ok = copyTextSafe(summary);
+        showToast(ok ? '已复制当前方案摘要到剪贴板！' : '请手动选择文字复制', ok ? 'success' : 'warn');
+      });
+
+      // Pad 1:1 实体垫板模式入口与交互事件
+      document.getElementById('btn-open-pad-header').addEventListener('click', () => openPadMode('challenge'));
+      document.getElementById('btn-footer-open-pad').addEventListener('click', () => openPadMode('challenge'));
+      document.getElementById('btn-challenge-pad-1to1').addEventListener('click', () => openPadMode('challenge'));
+      document.getElementById('btn-modal-to-pad').addEventListener('click', () => {
+        document.getElementById('card-modal').classList.add('hidden');
+        openPadMode(state.mode === 'challenge' ? 'challenge' : 'board');
+      });
+      document.getElementById('btn-pad-exit').addEventListener('click', closePadMode);
+      document.getElementById('btn-pad-fullscreen').addEventListener('click', toggleNativeFullscreen);
+
+      document.querySelectorAll('.pad-src-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          padState.source = btn.dataset.padSrc;
+          renderPadStage();
+        });
+      });
+      document.getElementById('btn-pad-prev').addEventListener('click', () => {
+        const len = getFilteredChallenges().length;
+        if (!len) return;
+        state.challengeIdx = (state.challengeIdx - 1 + len) % len;
+        updateChallengeUI();
+        renderPadStage();
+      });
+      document.getElementById('btn-pad-next').addEventListener('click', () => {
+        const len = getFilteredChallenges().length;
+        if (!len) return;
+        state.challengeIdx = (state.challengeIdx + 1) % len;
+        updateChallengeUI();
+        renderPadStage();
+      });
+      document.getElementById('btn-pad-hints').addEventListener('click', () => {
+        padState.showHints = !padState.showHints;
+        renderPadStage();
+      });
+      document.getElementById('btn-pad-solution').addEventListener('click', () => {
+        padState.showSolution = !padState.showSolution;
+        renderPadStage();
+      });
+      document.getElementById('btn-pad-toggle-frame').addEventListener('click', () => {
+        padState.compactFrame = !padState.compactFrame;
+        renderPadStage();
+      });
+
+      // 防误触锁定 / 解锁
+      document.getElementById('btn-pad-lock').addEventListener('click', () => {
+        padState.locked = true;
+        document.getElementById('pad-hud-bar').classList.add('hidden');
+        document.getElementById('pad-unlock-bar').classList.remove('hidden');
+        showToast('已防误触锁定，可直接把实体原木积木叠放在屏幕上', 'success');
+      });
+      document.getElementById('btn-pad-unlock').addEventListener('click', () => {
+        padState.locked = false;
+        document.getElementById('pad-hud-bar').classList.remove('hidden');
+        document.getElementById('pad-unlock-bar').classList.add('hidden');
+      });
+
+      // 1:1 实体尺寸校准弹窗事件
+      document.getElementById('btn-pad-open-calib').addEventListener('click', openPadCalibrationModal);
+      const closeCalib = () => document.getElementById('pad-calib-modal').classList.add('hidden');
+      document.getElementById('btn-calib-close').addEventListener('click', closeCalib);
+      document.getElementById('btn-calib-apply').addEventListener('click', () => {
+        savePadCalibration(padState.pxPerCm);
+        closeCalib();
+        renderPadStage();
+        playWoodSound('success');
+        showToast(`1:1 比例已锁定：2cm 积木 = ${(padState.pxPerCm * 2).toFixed(1)}px`, 'success');
+      });
+      document.getElementById('calib-slider').addEventListener('input', (e) => {
+        savePadCalibration(parseFloat(e.target.value));
+        updateCalibrationLivePreview();
+        renderCalibrationCandidates();
+        renderPadStage();
+      });
+      document.getElementById('btn-calib-minus').addEventListener('click', () => {
+        savePadCalibration(padState.pxPerCm - 0.5);
+        updateCalibrationLivePreview();
+        renderCalibrationCandidates();
+        renderPadStage();
+      });
+      document.getElementById('btn-calib-plus').addEventListener('click', () => {
+        savePadCalibration(padState.pxPerCm + 0.5);
+        updateCalibrationLivePreview();
+        renderCalibrationCandidates();
+        renderPadStage();
+      });
+      document.getElementById('btn-calib-reset').addEventListener('click', () => {
+        savePadCalibration(padState.estimatedPxPerCm);
+        updateCalibrationLivePreview();
+        renderCalibrationCandidates();
+        renderPadStage();
+        showToast('已恢复浏览器默认物理厘米估算值');
+      });
+
+      // 窗口缩放时适配 3D 画布
+      window.addEventListener('resize', () => {
+        if (state.viewMode === '3d') resizeThreeCanvas();
+      });
+    }
+
+    /**
+     * 页面加载完成后启动初始化与 3D 渲染循环
+     */
+    window.onload = function () {
+      initPadCalibrationStorage();
+      bindEvents();
+      renderKitCards();
+      renderBOMTable();
+      updateChallengeUI();
+      renderDemoBanner();
+
+      // 首次进入自动摆出“2个立方体=2×4长条”与“2个三角=1个立方体”的迎宾示例
+      const addIntro = (type, x, y, rot = 0) => {
+        state.placedPieces.push({ uid: state.nextUid++, type, x, y, rot, flip: false, z: 0 });
+      };
+      addIntro('bar_2u', 2, 2, 0);
+      addIntro('cube_1u', 2, 3, 0);
+      addIntro('cube_1u', 3, 3, 0);
+
+      addIntro('cube_1u', 6, 2, 0);
+      addIntro('tri_half', 6, 3, 0);
+      addIntro('tri_half', 6, 3, 180);
+
+      refreshAllViews();
+      animateThreeLoop();
+    };
+  </script>
+</body>
+</html>
