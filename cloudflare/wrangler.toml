@@ -9,6 +9,6 @@ database_id = "19c83b30-31e5-4044-8f27-6d5c59e90a28"
 
 [vars]
 # Comma-separated allowed frontend origins for CORS (e.g. "https://your-domain.pages.dev")
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://bby-number.pages.dev/,https://bby-math.fastpage.top"
 # Optional preset admin username (set ADMIN_PASSCODE & SESSION_SECRET via `wrangler secret put`)
 ADMIN_USERNAME = "admin"
