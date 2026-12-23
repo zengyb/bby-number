@@ -517,6 +517,7 @@ export default function App() {
             onPrintQuestion={handlePrintQuestion}
             onOpenPadMode={handleOpenPadMode}
             shopEnabled={shopConfig.enabled}
+            shopKits={shopConfig.kits}
             onOpenShopDrawer={(kid) => handleOpenShopDrawer(kid, 'detail')}
             onNotify={notify}
           />
@@ -530,6 +531,7 @@ export default function App() {
             onSaveCustomCard={handleSaveCustomCard}
             onOpenPadMode={handleOpenPadMode}
             shopEnabled={shopConfig.enabled}
+            shopKits={shopConfig.kits}
             onOpenShopDrawer={(kid) => handleOpenShopDrawer(kid, 'detail')}
             onNotify={notify}
             requestedMode={sandboxReqMode}
@@ -675,6 +677,7 @@ export default function App() {
         isFirstVisit={stageAdvisorIsFirstVisit}
         currentStageId={progress.activeStageId}
         savedAgeBand={progress.childAgeBand}
+        shopKits={shopConfig.kits}
         onApplyRecommendation={handleApplyStageRecommendation}
         onDismiss={handleDismissStageAdvisor}
       />

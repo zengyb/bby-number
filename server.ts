@@ -33,7 +33,16 @@ interface PersistedStore {
   progressByUser: Record<string, LocalAppProgress>;
 }
 
-const PORT = Number(process.env.PORT || 3000);
+function readCliFlag(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx >= 0 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  return undefined;
+}
+
+const PORT = Number(readCliFlag('--port') || process.env.PORT || 3000);
+const HOST = readCliFlag('--host') || '0.0.0.0';
 const SESSION_SECRET =
   (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 
@@ -546,6 +555,10 @@ async function startServer() {
     ? 'cloudflare_d1'
     : 'local_server';
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, storageBackend });
+  });
+
   app.get('/api/bootstrap', async (_req, res) => {
     try {
       const [shopConfig, allQuestions, storedAdmin] = await Promise.all([
@@ -869,13 +882,22 @@ async function startServer() {
   });
 
   // Dev Vite middleware vs Production static assets
+  // Bind Express port immediately so container health probes succeed without waiting for Vite cold-start.
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const viteReady = createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : undefined,
+      },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+
+    app.use((req, res, next) => {
+      viteReady
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch((err) => next(err));
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -884,9 +906,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, HOST, () => {
     console.log(
-      `BaoBaoYang Math Lab server running on http://0.0.0.0:${PORT} (storage: ${storageBackend})`,
+      `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
     );
   });
 }

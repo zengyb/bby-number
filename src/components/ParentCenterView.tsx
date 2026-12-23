@@ -154,10 +154,6 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
             );
           })}
         </div>
-
-        <span className="text-xs text-[#6B5B4E] hidden xl:inline">
-          家长中心 · 实时能力档案、课程图谱、1:1 打印与统一账号后台配置
-        </span>
       </div>
 
       {/* Sub-Tab 1 (Default): Child Math Ability Growth Archive */}
@@ -192,6 +188,7 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
           onJumpToSandbox={onJumpToSandbox}
           onOpenArchive={() => onChangeSubTab('archive')}
           shopEnabled={shopConfig.enabled}
+          shopKits={shopConfig.kits}
           onOpenShopDrawer={(kid) => onOpenShopDrawer(kid, 'detail')}
         />
       )}

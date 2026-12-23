@@ -71,39 +71,75 @@ function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+const PBKDF2_ITERATIONS = 100000;
+
 async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
     'deriveBits',
   ]);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
     key,
     256,
   );
-  return `pbkdf2$${toHex(salt)}$${toHex(new Uint8Array(bits))}`;
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${toHex(salt)}$${toHex(new Uint8Array(bits))}`;
 }
 
 async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split('$');
-  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
-  const saltBytes = fromHex(parts[1]);
+  let iterations = PBKDF2_ITERATIONS;
+  let saltHex = '';
+  let expectedHex = '';
+
+  if (parts.length === 4 && parts[0] === 'pbkdf2') {
+    const parsedIter = Number(parts[1]);
+    if (!Number.isFinite(parsedIter) || parsedIter < 1000 || parsedIter > PBKDF2_ITERATIONS) {
+      return false;
+    }
+    iterations = parsedIter;
+    saltHex = parts[2];
+    expectedHex = parts[3];
+  } else if (parts.length === 3 && parts[0] === 'pbkdf2') {
+    saltHex = parts[1];
+    expectedHex = parts[2];
+  } else {
+    return false;
+  }
+
+  const saltBytes = fromHex(saltHex);
   const salt = new Uint8Array(new ArrayBuffer(saltBytes.byteLength));
   salt.set(saltBytes);
-  const expected = fromHex(parts[2]);
+  const expected = fromHex(expectedHex);
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
     'deriveBits',
   ]);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     key,
     256,
   );
   return timingSafeEqualBytes(new Uint8Array(bits), expected);
 }
 
+const dec = new TextDecoder();
+
+function encodeBase64Utf8(text: string): string {
+  const bytes = enc.encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return dec.decode(bytes);
+}
+
 async function signToken(payload: AuthUser & { exp: number }, secret: string): Promise<string> {
-  const body = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  const body = encodeBase64Utf8(JSON.stringify(payload));
   const key = await crypto.subtle.importKey(
     'raw',
     enc.encode(secret),
@@ -128,7 +164,7 @@ async function verifyToken(token: string, secret: string): Promise<AuthUser | nu
   const expectedSig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(body)));
   if (!timingSafeEqualBytes(expectedSig, fromHex(sigHex))) return null;
   try {
-    const parsed = JSON.parse(decodeURIComponent(escape(atob(body)))) as AuthUser & { exp: number };
+    const parsed = JSON.parse(decodeBase64Utf8(body)) as AuthUser & { exp: number };
     if (!parsed.exp || parsed.exp < Date.now()) return null;
     return {
       id: parsed.id,
@@ -153,18 +189,19 @@ function sanitizeHttpUrl(raw: string): string | null {
 }
 
 function buildCorsHeaders(request: Request, env: Env): Record<string, string> {
-  const origin = request.headers.get('Origin') || '';
+  const rawOrigin = (request.headers.get('Origin') || '').trim();
+  const normalizedOrigin = rawOrigin.replace(/\/+$/, '');
   const allowed = (env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   };
-  if (origin && allowed.includes(origin)) {
-    headers['Access-Control-Allow-Origin'] = origin;
+  if (normalizedOrigin && allowed.includes(normalizedOrigin)) {
+    headers['Access-Control-Allow-Origin'] = rawOrigin;
     headers['Vary'] = 'Origin';
   }
   return headers;
@@ -232,15 +269,20 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    const secret = env.SESSION_SECRET;
-    if (!secret) {
-      return jsonResponse({ error: '服务端未配置 SESSION_SECRET' }, 500, cors);
-    }
+    try {
+      const secret = env.SESSION_SECRET;
+      if (!secret) {
+        return jsonResponse({ error: '服务端未配置 SESSION_SECRET' }, 500, cors);
+      }
 
-    await ensureSeeded(env);
+      if (!env.DB) {
+        return jsonResponse({ error: '服务端未绑定 D1 数据库 (DB)' }, 500, cors);
+      }
 
-    const url = new URL(request.url);
-    const pathname = url.pathname;
+      await ensureSeeded(env);
+
+      const url = new URL(request.url);
+      const pathname = url.pathname;
     const authHeader = request.headers.get('Authorization') || '';
     const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const currentUser = bearer ? await verifyToken(bearer, secret) : null;
@@ -548,6 +590,10 @@ export default {
       }
     }
 
-    return jsonResponse({ error: 'Not Found' }, 404, cors);
+      return jsonResponse({ error: 'Not Found' }, 404, cors);
+    } catch (err) {
+      console.error('[baobaoyang-worker] unhandled error:', err);
+      return jsonResponse({ error: '服务暂时不可用，请稍后重试' }, 500, cors);
+    }
   },
 };

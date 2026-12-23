@@ -22,6 +22,7 @@ import {
   AgeGroup,
   CustomPrintCard,
   KitId,
+  KitSpec,
   PieceType,
   PlacedPiece,
   ViewDimension,
@@ -46,6 +47,7 @@ interface WorkshopViewProps {
   onSaveCustomCard: (card: CustomPrintCard) => void;
   onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => void;
   shopEnabled?: boolean;
+  shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
   onNotify: (text: string, tone?: 'dark' | 'success' | 'warn') => void;
   requestedMode?: WorkshopMode | null;
@@ -86,12 +88,17 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
   onSaveCustomCard,
   onOpenPadMode,
   shopEnabled = false,
+  shopKits,
   onOpenShopDrawer,
   onNotify,
   requestedMode,
   onConsumeRequest,
 }) => {
-  const activeKit = getKitById(activeKitId);
+  const fallbackKit = getKitById(activeKitId);
+  const configuredKit = shopKits?.find((k) => k.id === activeKitId);
+  const activeKit = configuredKit
+    ? { ...fallbackKit, ...configuredKit, inventory: fallbackKit.inventory }
+    : fallbackKit;
 
   const [mode, setMode] = useState<WorkshopMode>('free');
   const [viewDim, setViewDim] = useState<ViewDimension>('2d');

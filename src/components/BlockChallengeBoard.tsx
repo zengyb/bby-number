@@ -31,6 +31,7 @@ import { PIECE_DEFS, PIECE_ORDER, TRAY_H, TRAY_W, WOOD_META, getKitById } from '
 import {
   ChallengeCard,
   KitId,
+  KitSpec,
   MathModuleId,
   PieceType,
   PlacedPiece,
@@ -61,6 +62,7 @@ interface BlockChallengeBoardProps {
   onPrintChallenge: (challengeId: string) => void;
   onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => void;
   shopEnabled?: boolean;
+  shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
   onNotify: (text: string, tone?: 'dark' | 'success' | 'warn') => void;
 }
@@ -95,6 +97,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
   onPrintChallenge,
   onOpenPadMode,
   shopEnabled = false,
+  shopKits,
   onOpenShopDrawer,
   onNotify,
 }) => {
@@ -157,7 +160,12 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
   }, [requestedChallengeId, challenges, onConsumeChallengeReq]);
 
   const currentChallenge = challenges[Math.min(challengeIdx, Math.max(0, challenges.length - 1))];
-  const requiredKit = getKitById(currentChallenge ? currentChallenge.kitId : STAGE_MAP[stageId].recommendedKitId);
+  const targetKitId = currentChallenge ? currentChallenge.kitId : STAGE_MAP[stageId].recommendedKitId;
+  const fallbackKit = getKitById(targetKitId);
+  const configuredKit = shopKits?.find((k) => k.id === targetKitId);
+  const requiredKit = configuredKit
+    ? { ...fallbackKit, ...configuredKit, inventory: fallbackKit.inventory }
+    : fallbackKit;
   const activeInventory = requiredKit.inventory;
 
   const challengePedagogy = useMemo(

@@ -22,6 +22,7 @@ import {
 import { getKitById } from '../data/kits';
 import {
   KitId,
+  KitSpec,
   LabPlayMode,
   MasteryLevel,
   MathModuleId,
@@ -36,6 +37,7 @@ interface CurriculumSystemViewProps {
   onJumpToSandbox: (kitId: KitId) => void;
   onOpenArchive: () => void;
   shopEnabled?: boolean;
+  shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
 }
 
@@ -54,13 +56,18 @@ export const CurriculumSystemView: React.FC<CurriculumSystemViewProps> = ({
   onJumpToSandbox,
   onOpenArchive,
   shopEnabled = false,
+  shopKits,
   onOpenShopDrawer,
 }) => {
   const [moduleFilter, setModuleFilter] = useState<'all' | MathModuleId>('all');
   const [showTheories, setShowTheories] = useState(true);
 
   const stageMeta = STAGE_MAP[activeStageId];
-  const recommendedKit = getKitById(stageMeta.recommendedKitId);
+  const fallbackKit = getKitById(stageMeta.recommendedKitId);
+  const configuredKit = shopKits?.find((k) => k.id === stageMeta.recommendedKitId);
+  const recommendedKit = configuredKit
+    ? { ...fallbackKit, ...configuredKit, inventory: fallbackKit.inventory }
+    : fallbackKit;
 
   const stageNodes = useMemo(
     () => CURRICULUM_SKILL_NODES.filter((n) => n.stageId === activeStageId),

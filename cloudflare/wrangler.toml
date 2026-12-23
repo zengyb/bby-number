@@ -1,14 +1,14 @@
-name = "bby-math"
+name = "baobaoyang-math-api"
 main = "worker.ts"
 compatibility_date = "2025-02-01"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "bby-number-db"
-database_id = "19c83b30-31e5-4044-8f27-6d5c59e90a28"
+database_name = "baobaoyang-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
 [vars]
 # Comma-separated allowed frontend origins for CORS (e.g. "https://your-domain.pages.dev")
-ALLOWED_ORIGINS = "https://bby-math.pages.dev,https://bby-number.pages.dev,https://bby-math.fastpage.top"
+ALLOWED_ORIGINS = ""
 # Optional preset admin username (set ADMIN_PASSCODE & SESSION_SECRET via `wrangler secret put`)
 ADMIN_USERNAME = "admin"

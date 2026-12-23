@@ -51,11 +51,16 @@ async function apiRequest<T>(
   if (options.auth && memoryAuthToken) {
     headers.Authorization = `Bearer ${memoryAuthToken}`;
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new Error('无法连接到服务器，请检查网络连接或稍后重试');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg =

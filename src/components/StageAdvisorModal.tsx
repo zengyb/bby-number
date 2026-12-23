@@ -11,13 +11,14 @@ import {
 } from 'lucide-react';
 import { DEVELOPMENTAL_STAGES, STAGE_MAP } from '../data/curriculum';
 import { getKitById } from '../data/kits';
-import { ChildAgeBand, KitId, StageId } from '../types/moduwood';
+import { ChildAgeBand, KitId, KitSpec, StageId } from '../types/moduwood';
 
 interface StageAdvisorModalProps {
   open: boolean;
   isFirstVisit: boolean;
   currentStageId: StageId;
   savedAgeBand: ChildAgeBand | null;
+  shopKits?: KitSpec[];
   onApplyRecommendation: (stageId: StageId, kitId: KitId, ageBand: ChildAgeBand) => void;
   onDismiss: () => void;
 }
@@ -248,6 +249,7 @@ export const StageAdvisorModal: React.FC<StageAdvisorModalProps> = ({
   isFirstVisit,
   currentStageId,
   savedAgeBand,
+  shopKits,
   onApplyRecommendation,
   onDismiss,
 }) => {
@@ -279,7 +281,11 @@ export const StageAdvisorModal: React.FC<StageAdvisorModalProps> = ({
 
   const chosenStageId: StageId = manualStageOverride || recommendation.stageId;
   const stageMeta = STAGE_MAP[chosenStageId];
-  const recommendedKit = getKitById(stageMeta.recommendedKitId);
+  const fallbackKit = getKitById(stageMeta.recommendedKitId);
+  const configuredKit = shopKits?.find((k) => k.id === stageMeta.recommendedKitId);
+  const recommendedKit = configuredKit
+    ? { ...fallbackKit, ...configuredKit, inventory: fallbackKit.inventory }
+    : fallbackKit;
 
   if (!open) return null;
 

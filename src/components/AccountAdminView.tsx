@@ -544,47 +544,21 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
 
   if (!authUser) {
     return (
-      <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: Unified Role Architecture Explanation */}
-        <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-[#E6DFD3] space-y-5 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="text-xs font-bold text-[#E85334]">统一账号与后台权限体系</div>
-            <h2 className="text-xl font-extrabold text-[#2D2118] tracking-tight">
-              一个入口，按权限区分家长会员与管理员
+      <div className="max-w-md mx-auto">
+        <div className="p-6 sm:p-7 rounded-2xl bg-white border border-[#E6DFD3] space-y-5 shadow-xs">
+          <div className="space-y-1.5">
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#2D2118] tracking-tight">
+              {authMode === 'setup_admin'
+                ? '初始化管理员账号'
+                : authMode === 'register'
+                ? '注册家长账号'
+                : '账号登录'}
             </h2>
             <p className="text-xs text-[#6B5B4E] leading-relaxed">
-              前期访客无需登录即可免费使用全部四阶六模块启蒙体验；登录后可按角色解锁不同能力：
+              登录后可跨设备云端同步孩子的能力成长档案、练习进度与自创 1:1 底图。
             </p>
-
-            <div className="space-y-3 pt-2 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-1">
-                <div className="font-bold text-[#2D2118]">家长会员账号（member）</div>
-                <p className="text-[#6B5B4E] leading-relaxed">
-                  跨设备云端同步孩子的能力成长档案、答题掌握记录与自创 1:1 底图；已预留基础免费版与未来进阶付费权益扩展位。
-                </p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-[#FEF7F5] border border-[#F5DCD5] space-y-1">
-                <div className="font-bold text-[#C43C20]">管理员账号（admin）</div>
-                <p className="text-[#5E4E41] leading-relaxed">
-                  登录后直接进入后台配置中心，免改代码控制「选购套装显隐与各平台跳转链接」，以及对 V1.0 结构化题库进行编辑、启停与 JSON 导入导出。
-                </p>
-              </div>
-            </div>
           </div>
 
-          <div className="pt-3 border-t border-[#EFE9DF] text-[11px] text-[#8A7968] flex items-center gap-1.5">
-            <Cloud className="w-3.5 h-3.5 text-[#2F6B55] shrink-0" />
-            <span>
-              存储引擎：
-              {storageBackend === 'cloudflare_d1'
-                ? 'Cloudflare D1 云端数据库已连接'
-                : '本地服务端持久化运行中（已内置 Cloudflare Workers + D1 部署包，配置环境变量即可无缝切换云端）'}
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Unified Login / Register / First-Run Admin Setup Form */}
-        <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-[#E6DFD3] space-y-5">
           <div className="inline-flex p-1 rounded-xl bg-[#ECE5D9] text-xs">
             {!adminInitialized && (
               <button
@@ -635,7 +609,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
           {authMode === 'setup_admin' && !adminInitialized && (
             <div className="p-3.5 rounded-xl bg-[#FFFBF2] border border-[#EFE0BC] text-xs text-[#6B4E1B] leading-relaxed">
               <strong>首次启用指引：</strong>
-              检测到服务器尚未设置环境变量管理员口令，也没有认领过管理员账号。请立即设置您的管理员账号与密码（设置完成后此入口将自动锁定，密码经服务端加盐哈希保护）。
+              请设置初始管理员账号与密码，设置完成后此入口将自动锁定。
             </div>
           )}
 
