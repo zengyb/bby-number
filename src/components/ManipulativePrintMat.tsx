@@ -22,12 +22,87 @@ function summarizePieces(pieces: PieceType[]): string {
 function inferPatternRuleLabel(seq: Array<PieceType | null>): string {
   const filled = seq.filter((p): p is PieceType => Boolean(p));
   if (filled.length < 3) return 'ABAB';
+  // Check 4-beat ABBC pattern explicitly before generic distinct >= 3
+  if (
+    seq.length >= 4 &&
+    seq[0] &&
+    seq[1] &&
+    seq[2] &&
+    seq[3] &&
+    seq[0] !== seq[1] &&
+    seq[1] === seq[2] &&
+    seq[2] !== seq[3] &&
+    seq[0] !== seq[3]
+  ) {
+    return 'ABBC';
+  }
   const distinct = Array.from(new Set(filled));
   if (distinct.length >= 3) return 'ABC';
   if (filled.length >= 4 && filled[0] === filled[1] && filled[2] === filled[3]) return 'AABB';
   if (filled[0] === filled[1] && filled[1] !== filled[2]) return 'AAB';
   if (filled[0] !== filled[1] && filled[1] === filled[2]) return 'ABB';
   return 'ABAB';
+}
+
+/**
+ * Split SVG label text into up to `maxLines` lines based on visual width units
+ * (CJK = 1.0, ASCII/digits = 0.56) so labels never truncate mid-phrase.
+ */
+function wrapSvgText(text: string, maxUnitsPerLine: number, maxLines = 2): string[] {
+  const clean = text.trim();
+  if (!clean) return [''];
+
+  const charUnits = (ch: string) => (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 1.0 : 0.58);
+  const measure = (s: string) => {
+    let sum = 0;
+    for (const ch of s) sum += charUnits(ch);
+    return sum;
+  };
+
+  if (measure(clean) <= maxUnitsPerLine) return [clean];
+
+  const lines: string[] = [];
+  let remaining = clean;
+
+  for (let lineIdx = 0; lineIdx < maxLines; lineIdx++) {
+    if (!remaining) break;
+    if (lineIdx === maxLines - 1) {
+      if (measure(remaining) <= maxUnitsPerLine + 0.5) {
+        lines.push(remaining);
+      } else {
+        let acc = '';
+        let u = 0;
+        for (const ch of remaining) {
+          const cu = charUnits(ch);
+          if (u + cu > maxUnitsPerLine - 0.8) break;
+          acc += ch;
+          u += cu;
+        }
+        lines.push(`${acc.trimEnd()}…`);
+      }
+      break;
+    }
+
+    let cutIdx = 0;
+    let u = 0;
+    let lastGoodBreak = -1;
+    for (let i = 0; i < remaining.length; i++) {
+      const ch = remaining[i];
+      const cu = charUnits(ch);
+      if (u + cu > maxUnitsPerLine) break;
+      u += cu;
+      cutIdx = i + 1;
+      if (ch === ' ' || ch === '、' || ch === '，' || ch === '：' || ch === '+' || ch === '）') {
+        lastGoodBreak = i + 1;
+      }
+    }
+
+    const splitAt = lastGoodBreak >= Math.floor(cutIdx * 0.55) ? lastGoodBreak : Math.max(1, cutIdx);
+    lines.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+
+  return lines.length > 0 ? lines : [clean];
 }
 
 const VIEW_CN: Record<string, string> = {
@@ -71,21 +146,37 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
         matTypeLabel: '1:1 数量守恒双轨垫',
         materialsText: `${tc + bc} 块 1u 立方体`,
         setupText: `家长摆题：上排紧凑格子依次放 ${tc} 块 1u 方块，下排拉宽格子依次放 ${bc} 块 1u 方块，引导孩子不受长度迷惑判断多少。`,
-        widthMm: 178,
-        heightMm: 76,
+        widthMm: 188,
+        heightMm: 84,
       };
     }
 
     case 'drag_count': {
       const tc = Number(st.targetCount ?? q.success_rule.answer ?? 4);
-      const cols = tc <= 5 ? 5 : 5;
+      const displayMode = String(st.displayMode || 'number');
+      const cols = 5;
       const rows = tc <= 5 ? 1 : 2;
+      const hasVisualCard =
+        displayMode === 'dots_only' ||
+        displayMode === 'dots' ||
+        displayMode === 'number_and_dots' ||
+        displayMode === 'blocks';
+      const cardExtraH = hasVisualCard ? (tc <= 5 ? 24 : 30) : 0;
+      const isDotOnly = displayMode === 'dots_only' || displayMode === 'dots';
       return {
-        matTypeLabel: rows === 2 ? '1:1 十格阵点数垫' : '1:1 五格阵点数垫',
+        matTypeLabel: isDotOnly
+          ? rows === 2
+            ? '1:1 点阵十格点数垫'
+            : '1:1 点阵五格点数垫'
+          : rows === 2
+          ? '1:1 十格阵点数垫'
+          : '1:1 五格阵点数垫',
         materialsText: `至少 ${tc + 2} 块 1u 立方体`,
-        setupText: `家长摆题：将一堆 1u 方块放在垫板旁，请孩子按目标数「${tc}」一边点数一边把实物积木放进 3×3cm 格子中。`,
+        setupText: isDotOnly
+          ? `家长摆题：将一堆 1u 方块放在垫板旁，请孩子先数上方点阵卡片（共 ${tc} 个圆点），再一边点数一边把同样多的实物积木放进 3×3cm 格子中。`
+          : `家长摆题：将一堆 1u 方块放在垫板旁，请孩子按目标数「${tc}」一边点数一边把实物积木放进 3×3cm 格子中。`,
         widthMm: cols * UNIT_MM + 16,
-        heightMm: rows * UNIT_MM + 24,
+        heightMm: rows * UNIT_MM + 24 + cardExtraH,
       };
     }
 
@@ -98,20 +189,22 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
         materialsText: `${total} 块 1u 立方体`,
         setupText: `家长摆题：先将 ${total} 块 1u 方块全放在上方总盘，请孩子分进左右两篮（每篮至少 ${minPer} 块），找出 ${req} 种分法并口述或记录。`,
         widthMm: 176,
-        heightMm: 86,
+        heightMm: 102,
       };
     }
 
     case 'missing_part': {
       const start = Number(st.startCount ?? 2);
-      const target = Number(st.targetCount ?? 5);
-      const cols = Math.min(6, Math.max(target, 4));
+      const target = Math.min(10, Math.max(start + 1, Number(st.targetCount ?? 5)));
+      const useTwoRows = target > 6;
+      const cols = useTwoRows ? 5 : Math.max(target, 4);
+      const rows = useTwoRows ? 2 : 1;
       return {
-        matTypeLabel: '1:1 补齐缺口格轨垫',
+        matTypeLabel: useTwoRows ? '1:1 凑十补缺格阵垫' : '1:1 补齐缺口格轨垫',
         materialsText: `${target} 块 1u 立方体`,
-        setupText: `家长摆题：先在左侧实线格放入 ${start} 块 1u 方块，右侧 ${target - start} 个虚线空位留空，请孩子添实物积木补齐至 ${target} 块。`,
-        widthMm: cols * UNIT_MM + 12,
-        heightMm: 62,
+        setupText: `家长摆题：先在实线「原有」格放入 ${start} 块 1u 方块，${target - start} 个虚线「添上」空位留空，请孩子添实物积木补齐至 ${target} 块。`,
+        widthMm: cols * UNIT_MM + 16,
+        heightMm: rows * UNIT_MM + 28,
       };
     }
 
@@ -165,7 +258,7 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
       return {
         matTypeLabel: `1:1 ${rows}×${cols} 路径棋盘垫`,
         materialsText: '1 块 1u 立方体（当抱抱羊棋子）+ 蓝/灰块当障碍',
-        setupText: `家长摆题：把 1 块实物方块放在「起点 🐑」格，引导孩子一步一步推动积木绕开水坑到达「终点 🏠」并说出每步方向。`,
+        setupText: `家长摆题：把 1 块实物方块放在「起点」格，引导孩子一步一步推动积木绕开障碍到达「终点」并说出每步方向。`,
         widthMm: cols * UNIT_MM + 14,
         heightMm: rows * UNIT_MM + 18,
       };
@@ -200,13 +293,14 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
       const preDesc = seq
         .map((pt, i) => (pt ? `${i + 1}:${PIECE_DEFS[pt]?.shortName || pt}` : `${i + 1}:留空`))
         .join(' → ');
-      const slots = Math.min(6, Math.max(5, seq.length));
+      const useTwoRows = seq.length > 6;
+      const cols = useTwoRows ? Math.ceil(seq.length / 2) : Math.max(5, seq.length);
       return {
         matTypeLabel: `1:1 ${rule} 规律槽位垫`,
         materialsText: matList,
         setupText: `家长摆题：按「${rule}」规律用实物积木摆出已知格（${preDesc}），将「?」格留空请孩子挑实物积木接续。`,
-        widthMm: slots * UNIT_MM + 10,
-        heightMm: 62,
+        widthMm: Math.max(cols, 4) * UNIT_MM + 16,
+        heightMm: useTwoRows ? 2 * UNIT_MM + 34 : 62,
       };
     }
 
@@ -221,18 +315,19 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
         materialsText: `${Math.ceil(targetU / unitU) + 1} 块${PIECE_DEFS[unitPiece]?.shortName || '1u 方块'}`,
         setupText: `家长摆题：把实物「${PIECE_DEFS[unitPiece]?.shortName || '1u 方块'}」递给孩子，请他紧贴左端 0 起点线首尾相接摆在下方轨道内量出${obj}的长度。`,
         widthMm: clampedU * UNIT_MM + 16,
-        heightMm: 68,
+        heightMm: 78,
       };
     }
 
     case 'logic_filter': {
       const ruleText = String(st.ruleText || q.instruction);
+      const wrapped = wrapSvgText(`筛选规则：${ruleText}`, 34, 2);
       return {
         matTypeLabel: '双圈属性分类操作垫',
         materialsText: matList,
         setupText: `家长摆题：将对应形状的实物积木混放一旁，读出筛选条件「${ruleText}」，请孩子亲手分拣进左右两个分类框。`,
         widthMm: 176,
-        heightMm: 82,
+        heightMm: wrapped.length > 1 ? 87 : 82,
       };
     }
 
@@ -260,11 +355,496 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
         materialsText: matList,
         setupText: `家长摆题：给孩子提供对应实木积木，在工作垫的空框内动手试拼/验证（${optNames || '不同方案'}），操作后再口头说出结论。`,
         widthMm: 176,
-        heightMm: 78,
+        heightMm: 80,
       };
     }
   }
 }
+
+interface MeasureIllustrationProps {
+  objectName: string;
+  startX: number;
+  barW: number;
+  isColor: boolean;
+  inkMain: string;
+  inkAccent: string;
+  inkGreen: string;
+  inkMuted: string;
+  strokeBox: string;
+  fillSoft: string;
+}
+
+/**
+ * Renders a recognizable, exact-width (from x = startX to x = startX + barW)
+ * 1:1 vector illustration of the measured object inside y = 11..37mm.
+ */
+const MeasuredObjectIllustration: React.FC<MeasureIllustrationProps> = ({
+  objectName,
+  startX,
+  barW,
+  isColor,
+  inkMain,
+  inkAccent,
+  inkGreen,
+  inkMuted,
+  strokeBox,
+  fillSoft,
+}) => {
+  const endX = startX + barW;
+
+  // 1. Bridge / Rainbow Bridge (小桥 / 大桥 / 彩虹)
+  if (objectName.includes('桥')) {
+    const isRainbow = objectName.includes('彩虹');
+    const archCount = barW >= 140 ? 3 : barW >= 95 ? 2 : 1;
+    const deckY = isRainbow ? 24.5 : 22;
+    const baseY = 36.2;
+    const pierW = 6.5;
+    const innerStart = startX + pierW;
+    const innerSpan = barW - pierW * 2;
+    const archStep = innerSpan / archCount;
+    const railTopY = deckY - 4.2;
+    const postCount = Math.max(4, Math.round(barW / 12));
+
+    const deckFill = isColor ? '#E8C99B' : '#EAE8E4';
+    const pierFill = isColor ? '#D9B684' : '#DDDAD4';
+    const waterStroke = isColor ? '#6BA3BE' : '#888888';
+
+    return (
+      <g>
+        {/* Optional Rainbow Arcs spanning the bridge */}
+        {isRainbow && (
+          <g fill="none">
+            <path
+              d={`M ${startX + 4} ${deckY} Q ${startX + barW / 2} 6 ${endX - 4} ${deckY}`}
+              stroke={isColor ? '#E85334' : '#3A3A3A'}
+              strokeWidth="2.1"
+              strokeOpacity={isColor ? 0.85 : 0.7}
+            />
+            <path
+              d={`M ${startX + 9} ${deckY} Q ${startX + barW / 2} 9.2 ${endX - 9} ${deckY}`}
+              stroke={isColor ? '#F2A93B' : '#777777'}
+              strokeWidth="2.0"
+              strokeOpacity={isColor ? 0.85 : 0.6}
+            />
+            <path
+              d={`M ${startX + 14} ${deckY} Q ${startX + barW / 2} 12.4 ${endX - 14} ${deckY}`}
+              stroke={isColor ? '#4BA37B' : '#AAAAAA'}
+              strokeWidth="1.9"
+              strokeOpacity={isColor ? 0.85 : 0.6}
+            />
+          </g>
+        )}
+
+        {/* Top Handrail & Balustrade Posts (flush from startX to endX) */}
+        <line x1={startX + 0.6} y1={railTopY} x2={endX - 0.6} y2={railTopY} stroke={inkMain} strokeWidth="1.0" strokeLinecap="round" />
+        <line x1={startX + 0.6} y1={railTopY + 2.1} x2={endX - 0.6} y2={railTopY + 2.1} stroke={strokeBox} strokeWidth="0.55" />
+        {Array.from({ length: postCount + 1 }).map((_, i) => {
+          const px = startX + 0.6 + ((barW - 1.2) * i) / postCount;
+          return (
+            <line
+              key={`post-${i}`}
+              x1={px}
+              y1={railTopY}
+              x2={px}
+              y2={deckY}
+              stroke={inkMain}
+              strokeWidth={i === 0 || i === postCount ? '1.1' : '0.65'}
+            />
+          );
+        })}
+
+        {/* Bridge Deck Plank (exact startX to endX) */}
+        <rect
+          x={startX}
+          y={deckY}
+          width={barW}
+          height="3.4"
+          rx="0.6"
+          fill={deckFill}
+          stroke={inkMain}
+          strokeWidth="0.85"
+        />
+
+        {/* Bridge Underbody & Arches (exact startX to endX) */}
+        <path
+          d={(() => {
+            let d = `M ${startX} ${deckY + 3.4} L ${endX} ${deckY + 3.4} L ${endX} ${baseY} L ${endX - pierW} ${baseY} `;
+            for (let i = archCount - 1; i >= 0; i--) {
+              const ax1 = innerStart + i * archStep;
+              const ax2 = ax1 + archStep;
+              const mid = (ax1 + ax2) / 2;
+              const archTop = deckY + 4.8;
+              d += `L ${ax2 - 1.8} ${baseY} Q ${mid} ${archTop} ${ax1 + 1.8} ${baseY} L ${ax1} ${baseY} `;
+            }
+            d += `L ${startX} ${baseY} Z`;
+            return d;
+          })()}
+          fill={pierFill}
+          stroke={inkMain}
+          strokeWidth="0.8"
+          strokeLinejoin="round"
+        />
+
+        {/* Gentle water wave ripples under arches */}
+        {Array.from({ length: archCount }).map((_, i) => {
+          const cx = innerStart + i * archStep + archStep / 2;
+          const rw = Math.min(14, archStep * 0.42);
+          return (
+            <path
+              key={`wave-${i}`}
+              d={`M ${cx - rw} ${baseY - 0.8} Q ${cx - rw / 2} ${baseY - 2.3} ${cx} ${baseY - 0.8} Q ${cx + rw / 2} ${baseY + 0.7} ${cx + rw} ${baseY - 0.8}`}
+              fill="none"
+              stroke={waterStroke}
+              strokeWidth="0.7"
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </g>
+    );
+  }
+
+  // 2. Toy Car (小汽车 / 汽车)
+  if (objectName.includes('汽车') || (objectName.includes('车') && !objectName.includes('火车'))) {
+    const bodyTop = 21.5;
+    const bodyBottom = 32;
+    const roofTop = 13;
+    const wheelR = 4.6;
+    const wheelY = 32.2;
+    const wheel1X = startX + barW * 0.22;
+    const wheel2X = startX + barW * 0.78;
+    const carFill = isColor ? '#F5A487' : '#EAE8E4';
+    const cabFill = isColor ? '#FCE6DC' : '#F4F3F0';
+    const wheelFill = isColor ? '#3B3028' : '#2A2A2A';
+
+    return (
+      <g>
+        {/* Cabin roof */}
+        <path
+          d={`M ${startX + barW * 0.16} ${bodyTop} L ${startX + barW * 0.28} ${roofTop} L ${startX + barW * 0.64} ${roofTop} L ${startX + barW * 0.78} ${bodyTop} Z`}
+          fill={cabFill}
+          stroke={inkMain}
+          strokeWidth="0.85"
+          strokeLinejoin="round"
+        />
+        {/* Side Windows */}
+        <path
+          d={`M ${startX + barW * 0.21} ${bodyTop - 1.1} L ${startX + barW * 0.3} ${roofTop + 1.5} L ${startX + barW * 0.46} ${roofTop + 1.5} L ${startX + barW * 0.46} ${bodyTop - 1.1} Z`}
+          fill="#FFFFFF"
+          stroke={inkMain}
+          strokeWidth="0.6"
+        />
+        <path
+          d={`M ${startX + barW * 0.49} ${bodyTop - 1.1} L ${startX + barW * 0.49} ${roofTop + 1.5} L ${startX + barW * 0.62} ${roofTop + 1.5} L ${startX + barW * 0.72} ${bodyTop - 1.1} Z`}
+          fill="#FFFFFF"
+          stroke={inkMain}
+          strokeWidth="0.6"
+        />
+
+        {/* Exact-width Car Body (bumper to bumper: startX .. endX) */}
+        <path
+          d={`M ${startX + 1.5} ${bodyTop} L ${endX - 2.5} ${bodyTop} Q ${endX} ${bodyTop} ${endX} ${bodyTop + 3.2} L ${endX} ${bodyBottom - 1.5} Q ${endX} ${bodyBottom} ${endX - 1.8} ${bodyBottom} L ${startX + 1.8} ${bodyBottom} Q ${startX} ${bodyBottom} ${startX} ${bodyBottom - 1.8} L ${startX} ${bodyTop + 2} Q ${startX} ${bodyTop} ${startX + 1.5} ${bodyTop} Z`}
+          fill={carFill}
+          stroke={inkMain}
+          strokeWidth="0.9"
+        />
+
+        {/* Rear taillight & Front headlight flush near edges */}
+        <rect x={startX + 0.6} y={bodyTop + 2.4} width="2.4" height="3.8" rx="0.6" fill={isColor ? '#D14225' : '#666666'} />
+        <rect x={endX - 3.2} y={bodyTop + 2.4} width="2.6" height="3.8" rx="0.8" fill={isColor ? '#FFE07D' : '#FFFFFF'} stroke={inkMain} strokeWidth="0.5" />
+
+        {/* Door line & handle */}
+        <line x1={startX + barW * 0.48} y1={bodyTop + 0.5} x2={startX + barW * 0.48} y2={bodyBottom - 0.8} stroke={inkMain} strokeWidth="0.5" strokeOpacity="0.6" />
+        <line x1={startX + barW * 0.52} y1={bodyTop + 3.5} x2={startX + barW * 0.57} y2={bodyTop + 3.5} stroke={inkMain} strokeWidth="0.9" strokeLinecap="round" />
+
+        {/* Front & Rear Wheels */}
+        {[wheel1X, wheel2X].map((wx, idx) => (
+          <g key={`wheel-${idx}`}>
+            <circle cx={wx} cy={wheelY} r={wheelR} fill={wheelFill} stroke={inkMain} strokeWidth="0.7" />
+            <circle cx={wx} cy={wheelY} r={wheelR * 0.46} fill="#FFFFFF" stroke={inkMain} strokeWidth="0.5" />
+          </g>
+        ))}
+      </g>
+    );
+  }
+
+  // 3. Pencil (彩色铅笔 / 小铅笔)
+  if (objectName.includes('铅笔') || objectName.includes('笔')) {
+    const cy = 24.5;
+    const halfH = 6.2;
+    const topY = cy - halfH;
+    const botY = cy + halfH;
+    const eraserW = Math.min(9.5, barW * 0.13);
+    const ferruleW = Math.min(5.5, barW * 0.08);
+    const coneW = Math.min(16, barW * 0.22);
+    const tipLeadW = coneW * 0.34;
+
+    const ferruleX = startX + eraserW;
+    const barrelX = ferruleX + ferruleW;
+    const coneStartX = endX - coneW;
+    const leadStartX = endX - tipLeadW;
+    const leadHalfH = halfH * (tipLeadW / coneW);
+
+    return (
+      <g>
+        {/* Eraser flush at startX */}
+        <path
+          d={`M ${startX + 2.5} ${topY} L ${ferruleX} ${topY} L ${ferruleX} ${botY} L ${startX + 2.5} ${botY} Q ${startX} ${botY} ${startX} ${botY - 2.5} L ${startX} ${topY + 2.5} Q ${startX} ${topY} ${startX + 2.5} ${topY} Z`}
+          fill={isColor ? '#F5B5AC' : '#E5E5E5'}
+          stroke={inkMain}
+          strokeWidth="0.85"
+        />
+
+        {/* Metal ferrule */}
+        <rect x={ferruleX} y={topY} width={ferruleW} height={halfH * 2} fill={isColor ? '#D9DDE0' : '#D4D4D4'} stroke={inkMain} strokeWidth="0.8" />
+        <line x1={ferruleX + ferruleW * 0.35} y1={topY + 0.6} x2={ferruleX + ferruleW * 0.35} y2={botY - 0.6} stroke={inkMuted} strokeWidth="0.5" />
+        <line x1={ferruleX + ferruleW * 0.68} y1={topY + 0.6} x2={ferruleX + ferruleW * 0.68} y2={botY - 0.6} stroke={inkMuted} strokeWidth="0.5" />
+
+        {/* Wooden barrel */}
+        <rect x={barrelX} y={topY} width={coneStartX - barrelX} height={halfH * 2} fill={isColor ? '#F6D478' : '#F4F3F0'} stroke={inkMain} strokeWidth="0.85" />
+        <line x1={barrelX} y1={cy - 2.1} x2={coneStartX} y2={cy - 2.1} stroke={isColor ? '#D4A53C' : '#999999'} strokeWidth="0.55" />
+        <line x1={barrelX} y1={cy + 2.1} x2={coneStartX} y2={cy + 2.1} stroke={isColor ? '#D4A53C' : '#999999'} strokeWidth="0.55" />
+
+        {/* Sharpened wood cone */}
+        <polygon
+          points={`${coneStartX},${topY} ${endX},${cy} ${coneStartX},${botY}`}
+          fill={isColor ? '#F4DEC1' : '#FAF9F6'}
+          stroke={inkMain}
+          strokeWidth="0.85"
+          strokeLinejoin="round"
+        />
+
+        {/* Graphite tip touching exact endX */}
+        <polygon
+          points={`${leadStartX},${cy - leadHalfH} ${endX},${cy} ${leadStartX},${cy + leadHalfH}`}
+          fill={isColor ? '#3B3028' : '#181410'}
+          stroke={inkMain}
+          strokeWidth="0.5"
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+
+  // 4. Train (小火车)
+  if (objectName.includes('火车')) {
+    const gap = 3.2;
+    const carCount = barW >= 140 ? 2 : 1;
+    const locoW = Math.min(46, Math.max(32, barW * 0.34));
+    const cowW = 5.5;
+    const carsTotalW = barW - locoW - gap;
+    const singleCarW = (carsTotalW - gap * (carCount - 1)) / carCount;
+    const locoX = startX + carsTotalW + gap;
+    const railY = 36.2;
+    const wheelR = 3.1;
+    const wheelY = railY - wheelR;
+
+    const locoFill = isColor ? '#E87354' : '#DDDAD4';
+    const carFill = isColor ? '#7BB69B' : '#EAE8E4';
+    const cabFill = isColor ? '#F2B866' : '#F3F2EF';
+
+    return (
+      <g>
+        {/* Rail line from exact startX to endX */}
+        <line x1={startX} y1={railY} x2={endX} y2={railY} stroke={strokeBox} strokeWidth="0.8" />
+
+        {/* Trailing Passenger Carriages starting flush at startX */}
+        {Array.from({ length: carCount }).map((_, idx) => {
+          const cx = startX + idx * (singleCarW + gap);
+          const winCount = Math.max(2, Math.floor((singleCarW - 6) / 11));
+          const winStep = (singleCarW - 6) / winCount;
+          return (
+            <g key={`car-${idx}`}>
+              <rect
+                x={cx}
+                y="18.5"
+                width={singleCarW}
+                height="14.2"
+                rx="1.8"
+                fill={carFill}
+                stroke={inkMain}
+                strokeWidth="0.85"
+              />
+              {/* Roof overhang */}
+              <rect x={cx - 0.4} y="16.8" width={singleCarW + 0.8} height="2.2" rx="0.8" fill={cabFill} stroke={inkMain} strokeWidth="0.65" />
+              {/* Windows */}
+              {Array.from({ length: winCount }).map((__, wi) => (
+                <rect
+                  key={`cw-${wi}`}
+                  x={cx + 3.5 + wi * winStep}
+                  y="21"
+                  width={Math.max(4.5, winStep - 3.2)}
+                  height="5.8"
+                  rx="1"
+                  fill="#FFFFFF"
+                  stroke={inkMain}
+                  strokeWidth="0.55"
+                />
+              ))}
+              {/* Coupler bar to next car/loco */}
+              <line x1={cx + singleCarW} y1="29.5" x2={cx + singleCarW + gap} y2="29.5" stroke={inkMain} strokeWidth="1.2" />
+              {/* Car wheels */}
+              <circle cx={cx + singleCarW * 0.24} cy={wheelY} r={wheelR} fill="#3B3028" stroke={inkMain} strokeWidth="0.6" />
+              <circle cx={cx + singleCarW * 0.24} cy={wheelY} r={1.2} fill="#FFFFFF" />
+              <circle cx={cx + singleCarW * 0.76} cy={wheelY} r={wheelR} fill="#3B3028" stroke={inkMain} strokeWidth="0.6" />
+              <circle cx={cx + singleCarW * 0.76} cy={wheelY} r={1.2} fill="#FFFFFF" />
+            </g>
+          );
+        })}
+
+        {/* Front Locomotive ending with cowcatcher flush at endX */}
+        <g>
+          {/* Steam puff curls above chimney */}
+          <circle cx={endX - cowW - 7} cy="12.2" r="2.2" fill="#FFFFFF" stroke={inkMuted} strokeWidth="0.5" />
+          <circle cx={endX - cowW - 11} cy="11.2" r="1.6" fill="#FFFFFF" stroke={inkMuted} strokeWidth="0.45" />
+          {/* Chimney */}
+          <rect x={endX - cowW - 8.5} y="14.5" width="4.5" height="6.5" rx="0.6" fill={inkMain} />
+          {/* Driver Cab */}
+          <rect x={locoX} y="15.5" width={locoW * 0.42} height="17.2" rx="1.4" fill={cabFill} stroke={inkMain} strokeWidth="0.85" />
+          <rect x={locoX + 2.5} y="18" width={locoW * 0.42 - 5} height="6.2" rx="0.9" fill="#FFFFFF" stroke={inkMain} strokeWidth="0.55" />
+          {/* Boiler front */}
+          <rect
+            x={locoX + locoW * 0.42}
+            y="20.2"
+            width={locoW * 0.58 - cowW}
+            height="12.5"
+            rx="1.2"
+            fill={locoFill}
+            stroke={inkMain}
+            strokeWidth="0.85"
+          />
+          {/* Front Cowcatcher triangle touching exact endX */}
+          <polygon
+            points={`${endX - cowW},26.8 ${endX},32.7 ${endX - cowW},32.7`}
+            fill={isColor ? '#4D3B2E' : '#444444'}
+            stroke={inkMain}
+            strokeWidth="0.7"
+            strokeLinejoin="round"
+          />
+          {/* Loco wheels */}
+          <circle cx={locoX + locoW * 0.22} cy={wheelY - 0.3} r={wheelR + 0.4} fill="#3B3028" stroke={inkMain} strokeWidth="0.6" />
+          <circle cx={locoX + locoW * 0.22} cy={wheelY - 0.3} r={1.4} fill="#FFFFFF" />
+          <circle cx={locoX + locoW * 0.55} cy={wheelY} r={wheelR} fill="#3B3028" stroke={inkMain} strokeWidth="0.6" />
+          <circle cx={locoX + locoW * 0.55} cy={wheelY} r={1.2} fill="#FFFFFF" />
+          <circle cx={endX - cowW - 4.2} cy={wheelY} r={wheelR} fill="#3B3028" stroke={inkMain} strokeWidth="0.6" />
+          <circle cx={endX - cowW - 4.2} cy={wheelY} r={1.2} fill="#FFFFFF" />
+        </g>
+      </g>
+    );
+  }
+
+  // 5. Running Track / Path (运动跑道 / 小路)
+  if (objectName.includes('跑道') || objectName.includes('小路')) {
+    const trackY = 18.5;
+    const trackH = 17.5;
+    const trackFill = isColor ? '#E88A6B' : '#EAE8E4';
+    const checkerSize = 2.2;
+    const checkerRows = Math.floor(trackH / checkerSize);
+
+    return (
+      <g>
+        {/* Start Flag Pole at exact startX */}
+        <line x1={startX + 0.5} y1="11.5" x2={startX + 0.5} y2={trackY} stroke={inkMain} strokeWidth="0.85" />
+        <polygon points={`${startX + 0.5},11.5 ${startX + 8.5},13.8 ${startX + 0.5},16.2`} fill={inkGreen} stroke={inkMain} strokeWidth="0.45" />
+
+        {/* Finish Flag Pole at exact endX */}
+        <line x1={endX - 0.5} y1="11.5" x2={endX - 0.5} y2={trackY} stroke={inkMain} strokeWidth="0.85" />
+        <polygon points={`${endX - 0.5},11.5 ${endX - 8.5},13.8 ${endX - 0.5},16.2`} fill={inkAccent} stroke={inkMain} strokeWidth="0.45" />
+
+        {/* Track Surface Rectangle spanning exact startX to endX */}
+        <rect
+          x={startX}
+          y={trackY}
+          width={barW}
+          height={trackH}
+          rx="1.2"
+          fill={trackFill}
+          stroke={inkMain}
+          strokeWidth="0.85"
+        />
+
+        {/* Lane markings */}
+        <line x1={startX + 4} y1={trackY + trackH / 3} x2={endX - 5} y2={trackY + trackH / 3} stroke="#FFFFFF" strokeWidth="0.7" strokeDasharray="3.5 2.5" />
+        <line x1={startX + 4} y1={trackY + (trackH * 2) / 3} x2={endX - 5} y2={trackY + (trackH * 2) / 3} stroke="#FFFFFF" strokeWidth="0.7" strokeDasharray="3.5 2.5" />
+
+        {/* Lane numbers near start */}
+        {['1', '2', '3'].map((num, idx) => (
+          <text
+            key={num}
+            x={startX + 4.2}
+            y={trackY + trackH / 6 + idx * (trackH / 3) + 1.4}
+            fontSize="3.4"
+            fontWeight="700"
+            fill={isColor ? '#FFFFFF' : inkMain}
+            fontFamily="monospace"
+          >
+            {num}
+          </text>
+        ))}
+
+        {/* Direction chevron cues in center */}
+        {[0.32, 0.52, 0.72].map((ratio, idx) => {
+          const cx = startX + barW * ratio;
+          const cy = trackY + trackH / 2;
+          return (
+            <path
+              key={`chev-${idx}`}
+              d={`M ${cx - 2} ${cy - 2.2} L ${cx + 1.5} ${cy} L ${cx - 2} ${cy + 2.2}`}
+              fill="none"
+              stroke={isColor ? '#FFFFFF' : inkMuted}
+              strokeWidth="0.7"
+              strokeOpacity="0.85"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          );
+        })}
+
+        {/* Checkered Finish Band flush against endX */}
+        {Array.from({ length: checkerRows }).map((_, r) =>
+          [0, 1].map((c) => (
+            <rect
+              key={`chk-${r}-${c}`}
+              x={endX - checkerSize * 2 + c * checkerSize}
+              y={trackY + 0.5 + r * checkerSize}
+              width={checkerSize}
+              height={checkerSize}
+              fill={(r + c) % 2 === 0 ? '#1A1410' : '#FFFFFF'}
+            />
+          )),
+        )}
+      </g>
+    );
+  }
+
+  // 6. Generic Fallback: Crafted wooden beam with end caps spanning exact startX..endX
+  return (
+    <g>
+      <rect
+        x={startX}
+        y="15"
+        width={barW}
+        height="20"
+        rx="2.5"
+        fill={fillSoft}
+        stroke={inkMain}
+        strokeWidth="0.9"
+      />
+      <rect x={startX} y="15" width="3.5" height="20" rx="1" fill={isColor ? '#E8C99B' : '#DCDAD4'} stroke={inkMain} strokeWidth="0.7" />
+      <rect x={endX - 3.5} y="15" width="3.5" height="20" rx="1" fill={isColor ? '#E8C99B' : '#DCDAD4'} stroke={inkMain} strokeWidth="0.7" />
+      <text
+        x={startX + barW / 2}
+        y="26.8"
+        textAnchor="middle"
+        fontSize="4.8"
+        fontWeight="800"
+        fill={inkMain}
+      >
+        {objectName}
+      </text>
+    </g>
+  );
+};
 
 interface ManipulativePrintMatSvgProps {
   question: StructuredQuestion;
@@ -344,46 +924,47 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 2. conservation_compare: Tight top track vs Wide bottom track (empty 30mm slots) */
+    /* 2. conservation_compare: Full-count Tight top track vs Wide bottom track (exact 30x30mm slots) */
     if (type === 'conservation_compare') {
-      const topC = Math.min(5, Math.max(3, Number(st.topCount ?? 4)));
-      const botC = Math.min(4, Math.max(3, Number(st.bottomCount ?? 4)));
-      const topStartX = (w - topC * 30) / 2;
-      const botSlotW = 30;
-      const botGap = botC > 1 ? Math.min(18, (w - 10 - botC * botSlotW) / (botC - 1)) : 0;
-      const botTotalW = botC * botSlotW + (botC - 1) * botGap;
+      const topC = Math.min(6, Math.max(2, Number(st.topCount ?? 4)));
+      const botC = Math.min(6, Math.max(2, Number(st.bottomCount ?? 4)));
+      const topStartX = (w - topC * UNIT_MM) / 2;
+      const maxBotGap = botC >= 5 ? 9 : 15;
+      const botGap =
+        botC > 1 ? Math.max(2, Math.min(maxBotGap, (w - 4 - botC * UNIT_MM) / (botC - 1))) : 0;
+      const botTotalW = botC * UNIT_MM + (botC - 1) * botGap;
       const botStartX = (w - botTotalW) / 2;
 
       return (
         <>
-          <text x="5" y="7" fontSize="4.2" fontWeight="700" fill={inkMain}>
-            上排（紧凑摆放区 · 每格 3×3cm）
+          <text x="4" y="6.5" fontSize="4.2" fontWeight="700" fill={inkMain}>
+            上排（紧凑摆放区 · 共 {topC} 格，每格 3×3cm）
           </text>
           {Array.from({ length: topC }).map((_, i) => (
             <rect
               key={`t-${i}`}
-              x={topStartX + i * 30}
-              y="10"
-              width="30"
-              height="26"
-              rx="2"
+              x={topStartX + i * UNIT_MM}
+              y="9.5"
+              width={UNIT_MM}
+              height={UNIT_MM}
+              rx="1.5"
               fill={fillSoft}
               stroke={strokeBox}
               strokeWidth="0.7"
             />
           ))}
 
-          <text x="5" y="44" fontSize="4.2" fontWeight="700" fill={inkAccent}>
-            下排（拉宽摆放区 · 间隔放大，放实物方块）
+          <text x="4" y="47.5" fontSize="4.2" fontWeight="700" fill={inkAccent}>
+            下排（拉宽摆放区 · 共 {botC} 格，间隔放大放实物方块）
           </text>
           {Array.from({ length: botC }).map((_, i) => (
             <rect
               key={`b-${i}`}
-              x={botStartX + i * (botSlotW + botGap)}
-              y="47"
-              width="30"
-              height="26"
-              rx="2"
+              x={botStartX + i * (UNIT_MM + botGap)}
+              y="50.5"
+              width={UNIT_MM}
+              height={UNIT_MM}
+              rx="1.5"
               fill={fillAccentSoft}
               stroke={inkAccent}
               strokeWidth="0.7"
@@ -394,21 +975,170 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 3. drag_count: True 1:1 30x30mm Five-Frame or Ten-Frame */
+    /* 3. drag_count: Visual Dot/Block/Number Card + True 1:1 30x30mm Five-Frame or Ten-Frame */
     if (type === 'drag_count') {
       const tc = Number(st.targetCount ?? question.success_rule.answer ?? 4);
+      const displayMode = String(st.displayMode || 'number');
       const rows = tc <= 5 ? 1 : 2;
       const cols = 5;
       const startX = 8;
-      const startY = 18;
+
+      const isDotOnly = displayMode === 'dots_only' || displayMode === 'dots';
+      const isNumAndDots = displayMode === 'number_and_dots';
+      const isBlocksDemo = displayMode === 'blocks';
+      const hasVisualCard = isDotOnly || isNumAndDots || isBlocksDemo;
+
+      const dotRows = tc <= 5 ? 1 : 2;
+      const cardH = dotRows === 1 ? 20 : 26;
+      const cardY = 3;
+      const startY = hasVisualCard ? cardY + cardH + 17 : 18;
+
+      // Helper to lay out `tc` dots or mini-blocks in classic 5+N subitizing structure
+      const renderSubitizingItems = (
+        areaCenterX: number,
+        areaTopY: number,
+        areaH: number,
+        kind: 'dots' | 'blocks',
+      ) => {
+        const row1Count = Math.min(5, tc);
+        const row2Count = Math.max(0, tc - 5);
+        const spacingX = kind === 'dots' ? 10.5 : 11.5;
+        const rowGapY = 9.5;
+        const firstRowY = row2Count > 0 ? areaTopY + areaH / 2 - rowGapY / 2 : areaTopY + areaH / 2;
+        const items: Array<{ cx: number; cy: number }> = [];
+
+        const r1StartX = areaCenterX - ((row1Count - 1) * spacingX) / 2;
+        for (let i = 0; i < row1Count; i++) {
+          items.push({ cx: r1StartX + i * spacingX, cy: firstRowY });
+        }
+        if (row2Count > 0) {
+          // Align second row left-to-right under row 1 (ten-frame subitizing structure)
+          const r2StartX = r1StartX;
+          for (let i = 0; i < row2Count; i++) {
+            items.push({ cx: r2StartX + i * spacingX, cy: firstRowY + rowGapY });
+          }
+        }
+
+        return items.map((pt, idx) =>
+          kind === 'dots' ? (
+            <circle
+              key={`dot-${idx}`}
+              cx={pt.cx}
+              cy={pt.cy}
+              r="3.2"
+              fill={inkAccent}
+              stroke={isColor ? '#C43C20' : inkMain}
+              strokeWidth="0.4"
+            />
+          ) : (
+            <g key={`blk-${idx}`}>
+              <rect
+                x={pt.cx - 4.1}
+                y={pt.cy - 4.1}
+                width="8.2"
+                height="8.2"
+                rx="1.2"
+                fill={isColor ? '#E8C99B' : '#EAE8E4'}
+                stroke={inkMain}
+                strokeWidth="0.7"
+              />
+              <line
+                x1={pt.cx - 2.6}
+                y1={pt.cy - 2.4}
+                x2={pt.cx + 2.6}
+                y2={pt.cy - 2.4}
+                stroke="#FFFFFF"
+                strokeWidth="0.6"
+                strokeOpacity="0.7"
+              />
+            </g>
+          ),
+        );
+      };
+
+      const cardW = isNumAndDots ? 96 : 74;
+      const cardX = (w - cardW) / 2;
+
       return (
         <>
-          <text x={w / 2} y="9" textAnchor="middle" fontSize="5.2" fontWeight="800" fill={inkMain}>
-            请往 3×3cm 格子里放进正好 {tc} 块 1u 实木方块
+          {/* Optional Visual Card above the 1:1 grid */}
+          {hasVisualCard && (
+            <g>
+              <rect
+                x={cardX}
+                y={cardY}
+                width={cardW}
+                height={cardH}
+                rx="4"
+                fill={fillSoft}
+                stroke={inkAccent}
+                strokeWidth="0.85"
+              />
+              <text
+                x={cardX + 4}
+                y={cardY + 5.2}
+                fontSize="3.2"
+                fontWeight="700"
+                fill={inkMuted}
+              >
+                {isBlocksDemo ? '小羊示范托盘' : isNumAndDots ? '数字点阵卡' : '点阵卡片'}
+              </text>
+
+              {isNumAndDots ? (
+                <>
+                  <text
+                    x={cardX + 16}
+                    y={cardY + cardH / 2 + 5}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="800"
+                    fill={inkAccent}
+                    fontFamily="monospace"
+                  >
+                    {tc}
+                  </text>
+                  <line
+                    x1={cardX + 28}
+                    y1={cardY + 4}
+                    x2={cardX + 28}
+                    y2={cardY + cardH - 4}
+                    stroke={strokeBox}
+                    strokeWidth="0.6"
+                    strokeDasharray="1.8 1.5"
+                  />
+                  {renderSubitizingItems(cardX + 62, cardY + 3, cardH - 3, 'dots')}
+                </>
+              ) : (
+                renderSubitizingItems(
+                  w / 2,
+                  cardY + 4.5,
+                  cardH - 5.5,
+                  isBlocksDemo ? 'blocks' : 'dots',
+                )
+              )}
+            </g>
+          )}
+
+          {/* Prompt heading directly above 1:1 grid (never spoiling dots_only / blocks counts!) */}
+          <text
+            x={w / 2}
+            y={startY - 8.5}
+            textAnchor="middle"
+            fontSize="4.8"
+            fontWeight="800"
+            fill={inkMain}
+          >
+            {isDotOnly
+              ? '数一数卡片上有几个圆点，往 3×3cm 格子里放进同样多的 1u 方块'
+              : isBlocksDemo
+              ? '数一数小羊托盘里有几块积木，往 3×3cm 格子里放进同样多的 1u 方块'
+              : `请往 3×3cm 格子里放进正好 ${tc} 块 1u 实木方块`}
           </text>
-          <text x={w / 2} y="14.5" textAnchor="middle" fontSize="3.8" fill={inkMuted}>
+          <text x={w / 2} y={startY - 3} textAnchor="middle" fontSize="3.6" fill={inkMuted}>
             一格放一块 · 边放边手口一致大声数出来
           </text>
+
+          {/* True 1:1 30x30mm Five-Frame / Ten-Frame */}
           {Array.from({ length: rows }).map((_, r) =>
             Array.from({ length: cols }).map((__, c) => {
               const idx = r * cols + c + 1;
@@ -440,65 +1170,95 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 4. basket_decompose: Top main tray + 2 big empty baskets + record strip */
+    /* 4. basket_decompose: Full-width generous Top main tray + 2 big empty baskets + record strip */
     if (type === 'basket_decompose') {
       const total = Number(st.total ?? 5);
       return (
         <>
-          <rect x="40" y="3" width="96" height="19" rx="4" fill={fillSoft} stroke={strokeBox} strokeWidth="0.7" />
-          <text x="88" y="14.5" textAnchor="middle" fontSize="4.6" fontWeight="700" fill={inkMain}>
+          <rect x="4" y="3" width="168" height="34" rx="5" fill={fillSoft} stroke={strokeBox} strokeWidth="0.85" />
+          <text x="88" y="10.5" textAnchor="middle" fontSize="4.6" fontWeight="700" fill={inkMain}>
             总数出发区（先放 {total} 块 1u 方块，再分入下方两篮）
           </text>
+          <rect
+            x="9"
+            y="13.5"
+            width="158"
+            height="20"
+            rx="3"
+            fill="#FFFFFF"
+            stroke={strokeBox}
+            strokeWidth="0.55"
+            strokeDasharray="2.2 1.8"
+          />
 
-          <line x1="68" y1="22" x2="46" y2="30" stroke={strokeBox} strokeWidth="0.8" />
-          <line x1="108" y1="22" x2="130" y2="30" stroke={strokeBox} strokeWidth="0.8" />
+          <line x1="60" y1="37" x2="44" y2="45" stroke={strokeBox} strokeWidth="0.85" />
+          <line x1="116" y1="37" x2="132" y2="45" stroke={strokeBox} strokeWidth="0.85" />
 
-          <rect x="4" y="30" width="80" height="42" rx="6" fill="#FFFFFF" stroke={inkAccent} strokeWidth="0.9" />
-          <text x="44" y="38" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkAccent}>
+          <rect x="4" y="45" width="80" height="44" rx="6" fill="#FFFFFF" stroke={inkAccent} strokeWidth="0.9" />
+          <text x="44" y="53.5" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkAccent}>
             左边篮子
           </text>
 
-          <rect x="92" y="30" width="80" height="42" rx="6" fill="#FFFFFF" stroke={inkGreen} strokeWidth="0.9" />
-          <text x="132" y="38" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkGreen}>
+          <rect x="92" y="45" width="80" height="44" rx="6" fill="#FFFFFF" stroke={inkGreen} strokeWidth="0.9" />
+          <text x="132" y="53.5" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkGreen}>
             右边篮子
           </text>
 
-          <text x="88" y="81" textAnchor="middle" fontSize="4.2" fill={inkMuted}>
+          <text x="88" y="97.5" textAnchor="middle" fontSize="4.2" fill={inkMuted}>
             分法记录： [ ___ + ___ = {total} ] · [ ___ + ___ = {total} ] · [ ___ + ___ = {total} ]
           </text>
         </>
       );
     }
 
-    /* 5. missing_part: 1:1 30x30mm solid start slots + dashed missing slots */
+    /* 5. missing_part: True 1:1 30x30mm solid start slots + dashed missing slots (supports up to 10 via 2×5 grid!) */
     if (type === 'missing_part') {
       const start = Number(st.startCount ?? 2);
-      const target = Math.min(6, Number(st.targetCount ?? 5));
-      const startX = (w - target * UNIT_MM) / 2;
+      const target = Math.min(10, Math.max(start + 1, Number(st.targetCount ?? 5)));
+      const useTwoRows = target > 6;
+      const cols = useTwoRows ? 5 : target;
+      const rows = useTwoRows ? 2 : 1;
+      const gridW = cols * UNIT_MM;
+      const startX = (w - gridW) / 2;
+      const startY = 16;
+
       return (
         <>
           <text x={w / 2} y="10" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkMain}>
-            左侧实线格先放 {start} 块 · 右侧虚线格添实物补齐至 {target} 块
+            实线格先放 {start} 块 · 虚线格添实物补齐至 {target} 块
           </text>
           {Array.from({ length: target }).map((_, i) => {
             const isStart = i < start;
+            const r = useTwoRows ? Math.floor(i / 5) : 0;
+            const c = useTwoRows ? i % 5 : i;
+            const cx = startX + c * UNIT_MM;
+            const cy = startY + r * UNIT_MM;
             return (
               <g key={i}>
                 <rect
-                  x={startX + i * UNIT_MM}
-                  y="16"
+                  x={cx}
+                  y={cy}
                   width={UNIT_MM}
                   height={UNIT_MM}
                   fill={isStart ? fillSoft : fillAccentSoft}
                   stroke={isStart ? inkMain : inkAccent}
-                  strokeWidth={isStart ? '0.8' : '0.9'}
-                  strokeDasharray={isStart ? undefined : '2.5 1.8'}
+                  strokeWidth={isStart ? '0.8' : '0.95'}
+                  strokeDasharray={isStart ? undefined : '2.6 1.8'}
                 />
                 <text
-                  x={startX + i * UNIT_MM + 15}
-                  y="33"
+                  x={cx + 2.8}
+                  y={cy + 5.8}
+                  fontSize="3.4"
+                  fill={inkMuted}
+                  fontFamily="monospace"
+                >
+                  {i + 1}
+                </text>
+                <text
+                  x={cx + 15}
+                  y={cy + 17.5}
                   textAnchor="middle"
-                  fontSize="4.4"
+                  fontSize="4.5"
                   fontWeight="700"
                   fill={isStart ? inkMuted : inkAccent}
                 >
@@ -507,7 +1267,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
               </g>
             );
           })}
-          <text x={w / 2} y="55" textAnchor="middle" fontSize="4" fill={inkMuted}>
+          <text x={w / 2} y={startY + rows * UNIT_MM + 8.5} textAnchor="middle" fontSize="4" fill={inkMuted}>
             每格 3×3cm（1:1 实寸）· 摆完数一数一共添了几块
           </text>
         </>
@@ -774,13 +1534,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
           )}
 
           {/* Coral-Red Front Anchor Edge */}
-          <rect
-            x={startX}
-            y={startY + gridH}
-            width={gridW}
-            height="3.2"
-            fill={inkAccent}
-          />
+          <rect x={startX} y={startY + gridH} width={gridW} height="3.2" fill={inkAccent} />
           <text
             x={startX + gridW / 2}
             y={startY + gridH + 11}
@@ -795,7 +1549,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 12. pattern_complete: Exact 30x30mm Empty Slot Track (Parent Setup vs Child Slot) */
+    /* 12. pattern_complete: Exact 30x30mm Empty Slot Track (supports 7–8+ slots cleanly in 2 rows) */
     if (type === 'pattern_complete') {
       const seq = (st.sequence as Array<PieceType | null>) || [
         'cube_1u',
@@ -804,21 +1558,30 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
         'cyl_1u',
         null,
       ];
-      const shown = seq.slice(0, 6);
-      const startX = (w - shown.length * UNIT_MM) / 2;
-      const rule = inferPatternRuleLabel(shown);
+      const useTwoRows = seq.length > 6;
+      const perRow = useTwoRows ? Math.ceil(seq.length / 2) : seq.length;
+      const rowGap = 5;
+      const startX = (w - perRow * UNIT_MM) / 2;
+      const startY = 15;
+      const rule = inferPatternRuleLabel(seq);
+      const footerY = useTwoRows ? startY + 2 * UNIT_MM + rowGap + 9 : 55;
+
       return (
         <>
           <text x={w / 2} y="9" textAnchor="middle" fontSize="4.6" fontWeight="700" fill={inkMain}>
             「{rule}」规律操作轨（家长先按浅字摆实物，问号格留给宝宝放积木）
           </text>
-          {shown.map((pt, i) => {
+          {seq.map((pt, i) => {
             const isBlank = pt === null;
+            const r = useTwoRows ? Math.floor(i / perRow) : 0;
+            const c = useTwoRows ? i % perRow : i;
+            const cx = startX + c * UNIT_MM;
+            const cy = startY + r * (UNIT_MM + rowGap);
             return (
               <g key={i}>
                 <rect
-                  x={startX + i * UNIT_MM}
-                  y="16"
+                  x={cx}
+                  y={cy}
                   width={UNIT_MM}
                   height={UNIT_MM}
                   fill={isBlank ? fillAccentSoft : '#FFFFFF'}
@@ -826,18 +1589,12 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
                   strokeWidth={isBlank ? '1.1' : '0.7'}
                   strokeDasharray={isBlank ? undefined : '2.2 1.8'}
                 />
-                <text
-                  x={startX + i * UNIT_MM + 15}
-                  y="24"
-                  textAnchor="middle"
-                  fontSize="3.5"
-                  fill={inkMuted}
-                >
+                <text x={cx + 15} y={cy + 8} textAnchor="middle" fontSize="3.5" fill={inkMuted}>
                   第 {i + 1} 格
                 </text>
                 <text
-                  x={startX + i * UNIT_MM + 15}
-                  y="36"
+                  x={cx + 15}
+                  y={cy + 20}
                   textAnchor="middle"
                   fontSize={isBlank ? '8' : '4'}
                   fontWeight={isBlank ? '800' : '600'}
@@ -848,14 +1605,14 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
               </g>
             );
           })}
-          <text x={w / 2} y="55" textAnchor="middle" fontSize="3.8" fill={inkMuted}>
+          <text x={w / 2} y={footerY} textAnchor="middle" fontSize="3.8" fill={inkMuted}>
             每格 3×3cm（1:1 实寸）· 不印答案积木，请搭配真实木头积木操作
           </text>
         </>
       );
     }
 
-    /* 13. unit_measure: True 1:1 Physical-Scale Object Silhouette + Empty 30mm Measuring Rail */
+    /* 13. unit_measure: True 1:1 Physical-Scale Object Vector Illustration + Empty 30mm Measuring Rail */
     if (type === 'unit_measure') {
       const obj = String(st.objectName || '小汽车');
       const targetU = Number(st.targetLengthU ?? 4);
@@ -869,24 +1626,24 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
           </text>
 
           {/* Left Zero Alignment Line */}
-          <line x1={startX} y1="11" x2={startX} y2="62" stroke={inkMain} strokeWidth="1.2" />
-          <text x={startX} y="66.5" textAnchor="middle" fontSize="3.8" fontWeight="800" fill={inkMain}>
+          <line x1={startX} y1="10.5" x2={startX} y2="71.5" stroke={inkMain} strokeWidth="1.2" />
+          <text x={startX} y="76" textAnchor="middle" fontSize="3.8" fontWeight="800" fill={inkMain}>
             0 起点
           </text>
 
           {/* Right End Alignment Dashed Line */}
           <line
             x1={startX + barW}
-            y1="11"
+            y1="10.5"
             x2={startX + barW}
-            y2="62"
+            y2="71.5"
             stroke={inkAccent}
             strokeWidth="1"
             strokeDasharray="2.2 1.8"
           />
           <text
             x={startX + barW}
-            y="66.5"
+            y="76"
             textAnchor="middle"
             fontSize="3.8"
             fontWeight="700"
@@ -895,32 +1652,24 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
             终点线
           </text>
 
-          {/* Exact 1:1 Object Silhouette Bar */}
-          <rect
-            x={startX}
-            y="12"
-            width={barW}
-            height="17"
-            rx="4"
-            fill={fillSoft}
-            stroke={inkMain}
-            strokeWidth="0.9"
+          {/* Exact 1:1 Object Vector Illustration (spans strictly from startX to startX + barW) */}
+          <MeasuredObjectIllustration
+            objectName={obj}
+            startX={startX}
+            barW={barW}
+            isColor={isColor}
+            inkMain={inkMain}
+            inkAccent={inkAccent}
+            inkGreen={inkGreen}
+            inkMuted={inkMuted}
+            strokeBox={strokeBox}
+            fillSoft={fillSoft}
           />
-          <text
-            x={startX + barW / 2}
-            y="22.5"
-            textAnchor="middle"
-            fontSize="5"
-            fontWeight="800"
-            fill={inkMain}
-          >
-            {obj}（请用实物积木沿下方轨道首尾相接量一量）
-          </text>
 
           {/* Empty 30mm Tall Measuring Rail for Physical 3cm Wood Blocks */}
           <rect
             x={startX}
-            y="32"
+            y="40"
             width={barW}
             height={UNIT_MM}
             fill="#FFFFFF"
@@ -930,7 +1679,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
           />
           <text
             x={startX + barW / 2}
-            y="49"
+            y="56.8"
             textAnchor="middle"
             fontSize="4.2"
             fill={inkMuted}
@@ -941,23 +1690,30 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 14. logic_filter: Two Large Empty Sorting Rings */
+    /* 14. logic_filter: Two Large Empty Sorting Rings with wrapped rule text */
     if (type === 'logic_filter') {
       const ruleText = String(st.ruleText || question.instruction);
+      const lines = wrapSvgText(`筛选规则：${ruleText}`, 34, 2);
+      const bannerH = lines.length > 1 ? 19 : 14;
+      const boxY = bannerH + 7;
       return (
         <>
-          <rect x="4" y="3" width="168" height="14" rx="4" fill={fillSoft} stroke={strokeBox} strokeWidth="0.6" />
-          <text x="88" y="11.5" textAnchor="middle" fontSize="4.4" fontWeight="700" fill={inkMain}>
-            筛选规则：{ruleText.slice(0, 34)}
+          <rect x="4" y="3" width="168" height={bannerH} rx="4" fill={fillSoft} stroke={strokeBox} strokeWidth="0.6" />
+          <text x="88" y={lines.length > 1 ? 10 : 11.5} textAnchor="middle" fontSize="4.2" fontWeight="700" fill={inkMain}>
+            {lines.map((line, i) => (
+              <tspan key={i} x="88" dy={i === 0 ? 0 : 5.8}>
+                {line}
+              </tspan>
+            ))}
           </text>
 
-          <rect x="4" y="21" width="80" height="56" rx="10" fill={fillGreenSoft} stroke={inkGreen} strokeWidth="1" />
-          <text x="44" y="30" textAnchor="middle" fontSize="4.8" fontWeight="800" fill={inkGreen}>
+          <rect x="4" y={boxY} width="80" height="56" rx="10" fill={fillGreenSoft} stroke={inkGreen} strokeWidth="1" />
+          <text x="44" y={boxY + 9} textAnchor="middle" fontSize="4.8" fontWeight="800" fill={inkGreen}>
             ✓ 符合条件放这里
           </text>
 
-          <rect x="92" y="21" width="80" height="56" rx="10" fill="#FFFFFF" stroke={strokeBox} strokeWidth="0.9" strokeDasharray="3 2" />
-          <text x="132" y="30" textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkMuted}>
+          <rect x="92" y={boxY} width="80" height="56" rx="10" fill="#FFFFFF" stroke={strokeBox} strokeWidth="0.9" strokeDasharray="3 2" />
+          <text x="132" y={boxY + 9} textAnchor="middle" fontSize="4.8" fontWeight="700" fill={inkMuted}>
             ✕ 不符合条件放这里
           </text>
         </>
@@ -992,7 +1748,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       );
     }
 
-    /* 16. single_choice: Hands-on 2-3 Option Physical Verification Mat */
+    /* 16. single_choice: Hands-on 2-3 Option Physical Verification Mat with clean 2-line wrapping */
     const opts = (st.options as Array<{ id: string; label: string }>) || [];
     const shownOpts =
       opts.length > 0
@@ -1003,6 +1759,12 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
             { id: 'C', label: '方案 C' },
           ];
     const colW = (w - 8 - (shownOpts.length - 1) * 4) / shownOpts.length;
+    const maxUnits = shownOpts.length <= 2 ? 15 : 10.2;
+    const wrappedOpts = shownOpts.map((o) => wrapSvgText(`${o.id}. ${o.label}`, maxUnits, 2));
+    const anyTwoLines = wrappedOpts.some((lines) => lines.length > 1);
+    const innerTopY = anyTwoLines ? 29.5 : 25.5;
+    const innerH = anyTwoLines ? 42 : 46;
+
     return (
       <>
         <text x={w / 2} y="8.5" textAnchor="middle" fontSize="4.4" fontWeight="700" fill={inkMuted}>
@@ -1010,17 +1772,29 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
         </text>
         {shownOpts.map((opt, idx) => {
           const x = 4 + idx * (colW + 4);
+          const lines = wrappedOpts[idx];
           return (
             <g key={opt.id}>
-              <rect x={x} y="13" width={colW} height="60" rx="5" fill={fillSoft} stroke={strokeBox} strokeWidth="0.8" />
-              <text x={x + colW / 2} y="22" textAnchor="middle" fontSize="4.6" fontWeight="800" fill={inkMain}>
-                {opt.id}. {opt.label.slice(0, 10)}
+              <rect x={x} y="13" width={colW} height="62" rx="5" fill={fillSoft} stroke={strokeBox} strokeWidth="0.8" />
+              <text
+                x={x + colW / 2}
+                y={lines.length > 1 ? 19.5 : 21.5}
+                textAnchor="middle"
+                fontSize="4.1"
+                fontWeight="800"
+                fill={inkMain}
+              >
+                {lines.map((line, li) => (
+                  <tspan key={li} x={x + colW / 2} dy={li === 0 ? 0 : 5.4}>
+                    {line}
+                  </tspan>
+                ))}
               </text>
               <rect
                 x={x + 4}
-                y="26"
+                y={innerTopY}
                 width={colW - 8}
-                height="43"
+                height={innerH}
                 rx="3"
                 fill="#FFFFFF"
                 stroke={strokeBox}

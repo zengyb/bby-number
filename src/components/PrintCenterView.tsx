@@ -80,6 +80,7 @@ interface PrintableItem {
 interface SheetRow {
   kind: 'full' | 'half' | 'pair';
   items: PrintableItem[];
+  estimatedMm: number;
 }
 
 interface PackedSheet {
@@ -353,72 +354,164 @@ const CleanOutlineSvg: React.FC<{
   );
 };
 
-function packItemsIntoSheets(items: PrintableItem[], mode: PaperPackingMode): PackedSheet[] {
+/**
+ * Estimate the true vertical footprint (in mm) of a full-width printable item on A4 (190mm printable width).
+ * Ensures two items are only packed onto the same A4 sheet when their combined height fits comfortably
+ * inside the A4 usable vertical budget (~274mm after page padding & minimal page-number line).
+ */
+function estimateItemHeightMm(item: PrintableItem, showParentSetupGuide: boolean): number {
+  const descLines = Math.max(1, Math.ceil((item.desc || '').length / 44));
+  const headerMm = 13.5 + descLines * 4.4;
+
+  let matMm = 80;
+  if (item.kind === 'question') {
+    matMm = item.matHeightMm || 80;
+  } else {
+    const padU = 0.18;
+    const rawW = Math.max(1, item.bounds.w + padU * 2);
+    const rawH = Math.max(1, item.bounds.h + padU * 2);
+    const autoRotate = item.bounds.w > 6.0 && item.bounds.h <= 6.0;
+    const finalH = autoRotate ? rawW : rawH;
+    matMm = finalH * UNIT_MM;
+  }
+
+  let guideMm = 0;
+  if (showParentSetupGuide && item.parentSetupGuide) {
+    const guideLines = Math.max(1, Math.ceil(item.parentSetupGuide.length / 52));
+    guideMm = 4.2 + guideLines * 3.9;
+  }
+
+  // Include 5mm vertical breathing room around the graphic
+  return Math.ceil(headerMm + matMm + 5 + guideMm);
+}
+
+function packItemsIntoSheets(
+  items: PrintableItem[],
+  mode: PaperPackingMode,
+  showParentSetupGuide: boolean,
+): PackedSheet[] {
   if (items.length === 0) return [];
 
   if (mode === 'a5-single') {
     return items.map((item) => ({
       paper: 'a5',
-      rows: [{ kind: 'half', items: [item] }],
+      rows: [{ kind: 'half', items: [item], estimatedMm: estimateItemHeightMm(item, showParentSetupGuide) }],
     }));
   }
 
-  const rows: SheetRow[] = [];
+  // A4 portrait = 296mm box - 14mm (7mm top/bottom padding) - 7.5mm minimal page-number footer = 274.5mm.
+  // Keep a 10.5mm cross-OS font-rendering safety cushion -> 264mm max packed content per page.
+  const MAX_A4_CONTENT_MM = 264;
+  const ROW_DIVIDER_MM = 7.5;
 
   if (mode === 'a4-true-1to1') {
-    // True 1:1 physical scale: large mats (> 118mm tall) take a full A4 page; standard mats take 1 half-A4 (2 mats/page)
-    for (const item of items) {
-      if (item.kind === 'question') {
-        const tall = (item.matHeightMm || 80) > 110;
-        rows.push({ kind: tall ? 'full' : 'half', items: [item] });
-      } else {
-        const fitsHalf = item.bounds.h <= 3.85 && item.bounds.w <= 6.05;
-        rows.push({ kind: fitsHalf ? 'half' : 'full', items: [item] });
-      }
-    }
-  } else {
-    // a4-compact: Pack 2 cards side-by-side per row (up to 4 cards per A4 sheet!) to save paper
-    let pairBuffer: PrintableItem[] = [];
-    const flushPairs = () => {
-      while (pairBuffer.length >= 2) {
-        rows.push({ kind: 'pair', items: [pairBuffer.shift()!, pairBuffer.shift()!] });
-      }
-    };
+    const sheets: PackedSheet[] = [];
+    let currentRows: SheetRow[] = [];
+    let currentHeightMm = 0;
 
     for (const item of items) {
-      const canPair =
-        item.kind === 'question' || (item.bounds.w <= 2.85 && item.bounds.h <= 3.15);
-      if (canPair) {
-        pairBuffer.push(item);
-        flushPairs();
-      } else {
-        if (pairBuffer.length > 0) {
-          rows.push({ kind: 'half', items: [pairBuffer.shift()!] });
+      const hMm = estimateItemHeightMm(item, showParentSetupGuide);
+      const isSinglePageOnly = hMm > MAX_A4_CONTENT_MM / 2 + 24; // e.g., > 156mm tall -> always solo
+
+      if (currentRows.length === 0) {
+        currentRows.push({ kind: isSinglePageOnly ? 'full' : 'half', items: [item], estimatedMm: hMm });
+        currentHeightMm = hMm;
+        if (isSinglePageOnly) {
+          sheets.push({ paper: 'a4', rows: currentRows });
+          currentRows = [];
+          currentHeightMm = 0;
         }
-        const fitsHalf = item.bounds.h <= 3.85 && item.bounds.w <= 6.05;
-        rows.push({ kind: fitsHalf ? 'half' : 'full', items: [item] });
+      } else if (
+        currentRows.length === 1 &&
+        !isSinglePageOnly &&
+        currentHeightMm + ROW_DIVIDER_MM + hMm <= MAX_A4_CONTENT_MM
+      ) {
+        currentRows.push({ kind: 'half', items: [item], estimatedMm: hMm });
+        sheets.push({ paper: 'a4', rows: currentRows });
+        currentRows = [];
+        currentHeightMm = 0;
+      } else {
+        // Doesn't safely fit with previous item -> flush previous sheet and start a fresh sheet
+        sheets.push({ paper: 'a4', rows: currentRows });
+        if (isSinglePageOnly) {
+          sheets.push({ paper: 'a4', rows: [{ kind: 'full', items: [item], estimatedMm: hMm }] });
+          currentRows = [];
+          currentHeightMm = 0;
+        } else {
+          currentRows = [{ kind: 'half', items: [item], estimatedMm: hMm }];
+          currentHeightMm = hMm;
+        }
       }
     }
-    if (pairBuffer.length > 0) {
-      rows.push({ kind: 'half', items: [pairBuffer.shift()!] });
+
+    if (currentRows.length > 0) {
+      sheets.push({ paper: 'a4', rows: currentRows });
     }
+    return sheets;
+  }
+
+  // a4-compact: Pack 2 cards side-by-side per row (up to 4 cards per A4 sheet!) to save paper
+  const rows: SheetRow[] = [];
+  let pairBuffer: PrintableItem[] = [];
+  const flushPairs = () => {
+    while (pairBuffer.length >= 2) {
+      const a = pairBuffer.shift()!;
+      const b = pairBuffer.shift()!;
+      rows.push({ kind: 'pair', items: [a, b], estimatedMm: 122 });
+    }
+  };
+
+  for (const item of items) {
+    const canPair =
+      item.kind === 'question' || (item.bounds.w <= 2.85 && item.bounds.h <= 3.15);
+    if (canPair) {
+      pairBuffer.push(item);
+      flushPairs();
+    } else {
+      if (pairBuffer.length > 0) {
+        const leftover = pairBuffer.shift()!;
+        rows.push({
+          kind: 'half',
+          items: [leftover],
+          estimatedMm: estimateItemHeightMm(leftover, showParentSetupGuide),
+        });
+      }
+      const hMm = estimateItemHeightMm(item, showParentSetupGuide);
+      const fitsHalf = hMm <= 130;
+      rows.push({ kind: fitsHalf ? 'half' : 'full', items: [item], estimatedMm: hMm });
+    }
+  }
+  if (pairBuffer.length > 0) {
+    const leftover = pairBuffer.shift()!;
+    rows.push({
+      kind: 'half',
+      items: [leftover],
+      estimatedMm: estimateItemHeightMm(leftover, showParentSetupGuide),
+    });
   }
 
   const sheets: PackedSheet[] = [];
   let rowBuffer: SheetRow[] = [];
+  let bufMm = 0;
   for (const row of rows) {
     if (row.kind === 'full') {
       if (rowBuffer.length > 0) {
         sheets.push({ paper: 'a4', rows: rowBuffer });
         rowBuffer = [];
+        bufMm = 0;
       }
       sheets.push({ paper: 'a4', rows: [row] });
-    } else {
+    } else if (rowBuffer.length === 1 && bufMm + ROW_DIVIDER_MM + row.estimatedMm <= MAX_A4_CONTENT_MM) {
       rowBuffer.push(row);
-      if (rowBuffer.length === 2) {
+      sheets.push({ paper: 'a4', rows: rowBuffer });
+      rowBuffer = [];
+      bufMm = 0;
+    } else {
+      if (rowBuffer.length > 0) {
         sheets.push({ paper: 'a4', rows: rowBuffer });
-        rowBuffer = [];
       }
+      rowBuffer = [row];
+      bufMm = row.estimatedMm;
     }
   }
   if (rowBuffer.length > 0) {
@@ -549,8 +642,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   );
 
   const printSheets = useMemo(
-    () => packItemsIntoSheets(selectedItems, paperMode),
-    [selectedItems, paperMode],
+    () => packItemsIntoSheets(selectedItems, paperMode, showParentSetupGuide),
+    [selectedItems, paperMode, showParentSetupGuide],
   );
 
   const itemPageMap = useMemo(() => {
@@ -1379,39 +1472,39 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     ))}
                   </div>
 
-                  {/* Calibration Footer */}
-                  <div className="pt-2 mt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`w-6 h-6 border flex items-center justify-center text-[7px] font-mono ${
-                          isColor ? 'border-[#E85334] text-[#C43C20]' : 'border-[#1A1410] text-[#1A1410]'
-                        }`}
-                      >
-                        3cm
-                      </div>
-                      <span className="text-[9px] text-[#6B5B4E]">
-                        {paperMode === 'a4-compact'
-                          ? '紧凑省纸排版（适合放桌上摆实物练习）'
-                          : '1:1 实寸校验框（1u = 30mm · 打印请选 100% 实际大小）'}
-                      </span>
-                    </div>
+                  {/* Minimal Single-Line Page Number Footer (matches exported PDF) */}
+                  <div className="pt-1.5 mt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-2 shrink-0 text-[9px] text-[#8A7E72]">
+                    <span>抱抱羊·数感启蒙 · 1:1 实物操作垫板</span>
+                    <span className="font-mono tabular-nums">
+                      第 {previewPageIdx + 1} / {printSheets.length} 页
+                    </span>
                   </div>
                 </>
               )}
             </div>
 
-            <div className="w-full max-w-[560px] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B5B4E]">
-              <span>打印提示：使用 1:1 实寸垫板时，请在打印机对话框选择「缩放：实际大小 / 100%」。</span>
-              {shopEnabled && (
-                <button
-                  type="button"
-                  onClick={() => onOpenShopDrawer(filterKitId)}
-                  className="font-semibold text-[#2D2118] hover:text-[#E85334] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5 text-[#E85334]" />
-                  选购 3cm 实木积木 →
-                </button>
-              )}
+            {/* 1:1 Print & Calibration Instructions Banner (kept on export screen instead of repeating on every printed page) */}
+            <div className="w-full max-w-[560px] rounded-xl bg-white border border-[#E6DFD3] px-3.5 py-2.5 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#2D2118]">
+                  1:1 实寸打印校验说明（每页纸面不再重复占高度印 3×3cm 框）
+                </span>
+                {shopEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenShopDrawer(filterKitId)}
+                    className="text-xs font-semibold text-[#2D2118] hover:text-[#E85334] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 text-[#E85334]" />
+                    选购 3cm 实木积木 →
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[#6B5B4E] leading-relaxed">
+                {paperMode === 'a4-compact'
+                  ? '当前为紧凑省纸排版（每页最多 4 卡），直接打印后搭配 3cm 原木积木在桌面摆题即可。'
+                  : '1:1 实寸比例为 1u = 30mm（每格 3×3cm）。在浏览器打印/导出 PDF 窗口中，请务必选择「缩放：实际大小 / 100%」（取消“适合可打印区域”）；印出后把 1 块 1u 实体方块放进任意 3×3cm 格内，四边重合即精准。'}
+              </p>
             </div>
           </div>
         </div>
@@ -1423,7 +1516,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           const isA5 = sheet.paper === 'a5';
           const pageW = '210mm';
           const pageH = isA5 ? '147.5mm' : '296mm';
-          const pagePad = isA5 ? '7mm 10mm' : '8mm 10mm';
+          const pagePad = isA5 ? '6.5mm 9mm' : '7mm 10mm';
 
           return (
             <div
@@ -1437,6 +1530,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 boxSizing: 'border-box',
+                backgroundColor: '#FFFFFF',
               }}
             >
               <div
@@ -1444,7 +1538,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   flex: 1,
                   display: 'flex',
                   flexDirection: 'column',
-                  justifyContent: 'space-between',
+                  justifyContent: sheet.rows.length === 1 ? 'flex-start' : 'space-between',
                   minHeight: 0,
                 }}
               >
@@ -1452,10 +1546,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   <div
                     key={rIdx}
                     style={{
-                      flex: 1,
+                      flex: sheet.rows.length === 1 ? '1 1 auto' : `${row.estimatedMm} 0 auto`,
                       display: 'flex',
                       flexDirection: 'column',
-                      borderTop: rIdx > 0 ? '0.35mm dashed #B8B0A6' : undefined,
+                      borderTop: rIdx > 0 ? '0.35mm dashed #C4BBB0' : undefined,
                       paddingTop: rIdx > 0 ? '3.5mm' : undefined,
                       marginTop: rIdx > 0 ? '3.5mm' : undefined,
                       minHeight: 0,
@@ -1477,7 +1571,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                               display: 'flex',
                               flexDirection: 'column',
                               justifyContent: 'space-between',
-                              borderLeft: cIdx > 0 ? '0.35mm dashed #B8B0A6' : undefined,
+                              borderLeft: cIdx > 0 ? '0.35mm dashed #C4BBB0' : undefined,
                               paddingLeft: cIdx > 0 ? '4mm' : undefined,
                               paddingRight: cIdx === 0 ? '4mm' : undefined,
                               boxSizing: 'border-box',
@@ -1507,6 +1601,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
+                                padding: '1.5mm 0',
                               }}
                             >
                               {item.kind === 'question' && item.question ? (
@@ -1549,7 +1644,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             minHeight: 0,
                           }}
                         >
-                          <div>
+                          <div style={{ flexShrink: 0 }}>
                             <div
                               style={{
                                 display: 'flex',
@@ -1583,6 +1678,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
+                              padding: '1.8mm 0',
                             }}
                           >
                             {item.kind === 'question' && item.question ? (
@@ -1599,10 +1695,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                           {showParentSetupGuide && (
                             <div
                               style={{
+                                flexShrink: 0,
                                 fontSize: '7.5pt',
                                 color: '#786D63',
                                 background: isColor ? '#FAF8F5' : '#F6F5F3',
-                                padding: '1.6mm 2.6mm',
+                                padding: '1.5mm 2.6mm',
                                 borderRadius: '1.2mm',
                                 border: '0.2mm solid #EAE2D6',
                                 lineHeight: 1.35,
@@ -1618,47 +1715,27 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 ))}
               </div>
 
-              {/* Exact 30mm x 30mm Physical Calibration Footer */}
+              {/* Minimal Single-Line Footer (frees ~30mm per page compared to old 3×3cm calibration box) */}
               <div
                 style={{
+                  flexShrink: 0,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  borderTop: '0.25mm solid #DCD6CE',
-                  paddingTop: '2mm',
-                  marginTop: '2mm',
+                  borderTop: '0.2mm solid #E5DFD6',
+                  paddingTop: '1.6mm',
+                  marginTop: '2.2mm',
+                  fontSize: '7pt',
+                  color: '#8A7E72',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '2.6mm' }}>
-                  {paperMode !== 'a4-compact' && (
-                    <div
-                      style={{
-                        width: '30mm',
-                        height: '30mm',
-                        border: `0.45mm solid ${isColor ? '#E85334' : '#1A1410'}`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '7.5pt',
-                        fontFamily: 'JetBrains Mono, monospace',
-                        color: isColor ? '#C43C20' : '#1A1410',
-                        boxSizing: 'border-box',
-                      }}
-                    >
-                      3×3cm
-                    </div>
-                  )}
-                  <div style={{ fontSize: '7.5pt', color: '#5C5248', lineHeight: 1.4 }}>
-                    <div>
-                      抱抱羊·数感启蒙 · 六大模块实物操作垫板 · 第 {pIdx + 1}/{printSheets.length} 页
-                    </div>
-                    <div>
-                      {paperMode === 'a4-compact'
-                        ? '紧凑省纸排版 · 请配合 3cm 实体原木积木在纸上动手摆题'
-                        : '1:1 实寸比例（1u = 30mm）· 打印请选「100% 实际大小」，放上 1u 实体方块重合即精准'}
-                    </div>
-                  </div>
-                </div>
+                <span>
+                  抱抱羊·数感启蒙 ·{' '}
+                  {paperMode === 'a4-compact' ? '紧凑省纸实物操作垫板' : '1:1 实寸实物操作垫板（1u = 30mm）'}
+                </span>
+                <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                  第 {pIdx + 1} / {printSheets.length} 页
+                </span>
               </div>
             </div>
           );

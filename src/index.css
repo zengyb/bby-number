@@ -124,10 +124,33 @@
   body {
     margin: 0 !important;
     padding: 0 !important;
+    width: auto !important;
+    min-height: 0 !important;
+    height: auto !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #1a1410 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  #root,
+  #root > div,
+  main,
+  main > div {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    display: block !important;
+  }
+
+  main > div > * {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
   }
 
   .no-print {
@@ -137,14 +160,21 @@
   .print-only-sheet-root {
     display: block !important;
     width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
   }
 
   .print-sheet-page {
     page-break-after: always;
     break-after: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
     box-sizing: border-box;
+    margin: 0 !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     overflow: hidden;
   }
 

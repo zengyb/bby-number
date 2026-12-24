@@ -3,7 +3,6 @@ import crypto from 'crypto';
 import express, { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import {
   BUILTIN_QUESTIONS,
   createDefaultShopConfig,
@@ -34,14 +33,38 @@ interface PersistedStore {
 }
 
 function readCliFlag(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  if (idx >= 0 && idx + 1 < process.argv.length) {
-    return process.argv[idx + 1];
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === flag && i + 1 < process.argv.length) {
+      return process.argv[i + 1];
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      return arg.slice(flag.length + 1);
+    }
   }
   return undefined;
 }
 
-const PORT = Number(readCliFlag('--port') || process.env.PORT || 3000);
+function resolvePort(): number {
+  const cliPort = Number(readCliFlag('--port'));
+  if (Number.isFinite(cliPort) && cliPort > 0) return cliPort;
+
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  const envPort = Number(process.env.PORT);
+
+  // In AI Studio dev containers, PORT is often set to NGINX_PORT (8080) while the app must listen on DEFAULT_APP_PORT (3000).
+  if (process.env.NODE_ENV !== 'production') {
+    if (Number.isFinite(defaultAppPort) && defaultAppPort > 0) return defaultAppPort;
+    if (Number.isFinite(envPort) && envPort > 0 && envPort !== nginxPort) return envPort;
+    return 3000;
+  }
+
+  if (Number.isFinite(envPort) && envPort > 0) return envPort;
+  return 3000;
+}
+
+const PORT = resolvePort();
 const HOST = readCliFlag('--host') || '0.0.0.0';
 const SESSION_SECRET =
   (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
@@ -882,21 +905,39 @@ async function startServer() {
   });
 
   // Dev Vite middleware vs Production static assets
-  // Bind Express port immediately so container health probes succeed without waiting for Vite cold-start.
+  // Bind Express port immediately BEFORE loading Vite so container readiness probes pass instantly.
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
-    const viteReady = createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : undefined,
-      },
-      appType: 'spa',
-    });
+    let viteReadyPromise: Promise<import('vite').ViteDevServer> | null = null;
+    const getVite = () => {
+      if (!viteReadyPromise) {
+        viteReadyPromise = import('vite').then(({ createServer }) =>
+          createServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+            },
+            appType: 'spa',
+          }),
+        );
+      }
+      return viteReadyPromise;
+    };
 
     app.use((req, res, next) => {
-      viteReady
+      getVite()
         .then((vite) => vite.middlewares(req, res, next))
         .catch((err) => next(err));
+    });
+
+    app.listen(PORT, HOST, () => {
+      console.log(
+        `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
+      );
+      // Warm up Vite right after port 3000 is open so the first browser request is fast.
+      void getVite().catch((err) => {
+        console.error('Vite middleware warmup failed:', err);
+      });
     });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
@@ -904,13 +945,13 @@ async function startServer() {
     app.get('*', (_req, res) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
-  }
 
-  app.listen(PORT, HOST, () => {
-    console.log(
-      `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
-    );
-  });
+    app.listen(PORT, HOST, () => {
+      console.log(
+        `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
+      );
+    });
+  }
 }
 
 startServer().catch((err) => {
