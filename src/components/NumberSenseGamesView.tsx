@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Blocks,
   Box,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Compass,
   Flame,
   Hash,
@@ -34,6 +36,7 @@ import {
 } from '../types/moduwood';
 import { playWoodSound } from '../utils/audio';
 import { BlockChallengeBoard } from './BlockChallengeBoard';
+import { ReturnToLabContext } from './PrintCenterView';
 import { StructuredQuestionPlayer } from './StructuredQuestionPlayer';
 
 interface NumberSenseGamesViewProps {
@@ -45,6 +48,7 @@ interface NumberSenseGamesViewProps {
   requestedModule?: MathModuleId | null;
   requestedStage?: StageId | null;
   requestedPlayMode?: LabPlayMode | null;
+  requestedQuestionId?: string | null;
   requestedChallengeId?: string | null;
   onConsumeRequest?: () => void;
   soundEnabled: boolean;
@@ -58,9 +62,15 @@ interface NumberSenseGamesViewProps {
     newStreak: number,
     questionMeta?: { questionId: string; knowledgeId: string; usedHint: boolean },
   ) => void;
-  onPrintChallenge: (challengeId: string) => void;
-  onPrintQuestion: (question: StructuredQuestion) => void;
-  onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => void;
+  onPrintChallenge: (challengeId: string, context?: Partial<ReturnToLabContext>) => void;
+  onPrintQuestion: (question: StructuredQuestion, context?: Partial<ReturnToLabContext>) => void;
+  onOpenPadMode: (
+    source: 'question' | 'challenge' | 'board',
+    challengeId?: string,
+    pieces?: PlacedPiece[],
+    question?: StructuredQuestion,
+  ) => void;
+  savedPxPerCm: number | null;
   shopEnabled: boolean;
   shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
@@ -85,6 +95,7 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
   requestedModule,
   requestedStage,
   requestedPlayMode,
+  requestedQuestionId,
   requestedChallengeId,
   onConsumeRequest,
   soundEnabled,
@@ -95,6 +106,7 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
   onPrintChallenge,
   onPrintQuestion,
   onOpenPadMode,
+  savedPxPerCm,
   shopEnabled,
   shopKits,
   onOpenShopDrawer,
@@ -103,20 +115,57 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
   const [activeModule, setActiveModule] = useState<MathModuleId>('M1');
   const [playMode, setPlayMode] = useState<LabPlayMode>('interactive');
   const [questionIdx, setQuestionIdx] = useState(0);
+  const [roundNonce, setRoundNonce] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [pendingQuestionId, setPendingQuestionId] = useState<string | null>(null);
 
-  // Consume external jump requests (e.g. from Parent Center -> Ability Archive)
+  // Sticky single-line collapsed header state on scroll
+  const headerSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+
   useEffect(() => {
-    if (!requestedModule && !requestedStage && !requestedPlayMode && !requestedChallengeId) return;
+    const sentinel = headerSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const collapsed = !entry.isIntersecting && entry.boundingClientRect.top < 80;
+        setIsHeaderCollapsed(collapsed);
+        if (!collapsed) setQuickSwitcherOpen(false);
+      },
+      { rootMargin: '-66px 0px 0px 0px', threshold: 0 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
+
+  // Consume external jump requests (e.g. from Parent Center -> Ability Archive or Return-from-Print)
+  useEffect(() => {
+    if (
+      !requestedModule &&
+      !requestedStage &&
+      !requestedPlayMode &&
+      !requestedQuestionId &&
+      !requestedChallengeId
+    ) {
+      return;
+    }
     if (requestedStage) onChangeStage(requestedStage);
     if (requestedModule) setActiveModule(requestedModule);
     if (requestedPlayMode) setPlayMode(requestedPlayMode);
-    setQuestionIdx(0);
+    if (requestedQuestionId) {
+      setPendingQuestionId(requestedQuestionId);
+    } else {
+      setQuestionIdx(0);
+    }
     onConsumeRequest?.();
   }, [
     requestedModule,
     requestedStage,
     requestedPlayMode,
+    requestedQuestionId,
     requestedChallengeId,
     onChangeStage,
     onConsumeRequest,
@@ -143,13 +192,26 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
 
   const hasBlockChallenges = stageModuleChallenges.length > 0;
 
-  // Reset playMode & question index smoothly when switching module or stage
+  // Restore exact question index when returning from Print Center
   useEffect(() => {
-    setQuestionIdx(0);
+    if (!pendingQuestionId) return;
+    const foundIdx = stageModuleQuestions.findIndex((q) => q.question_id === pendingQuestionId);
+    if (foundIdx >= 0) {
+      setQuestionIdx(foundIdx);
+      setPendingQuestionId(null);
+    }
+  }, [pendingQuestionId, stageModuleQuestions]);
+
+  // Reset playMode, question index, and variation round smoothly when switching module or stage manually
+  useEffect(() => {
+    if (!pendingQuestionId) {
+      setQuestionIdx(0);
+      setRoundNonce(0);
+    }
     if (!hasBlockChallenges && playMode === 'blocks') {
       setPlayMode('interactive');
     }
-  }, [activeStageId, activeModule, hasBlockChallenges, playMode]);
+  }, [activeStageId, activeModule, hasBlockChallenges, playMode, pendingQuestionId]);
 
   const safeQuestionIdx = Math.min(questionIdx, Math.max(0, stageModuleQuestions.length - 1));
   const currentQuestion = stageModuleQuestions[safeQuestionIdx] || null;
@@ -160,6 +222,7 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
   const handleSelectModule = (modId: MathModuleId) => {
     setActiveModule(modId);
     setQuestionIdx(0);
+    setRoundNonce(0);
     const modChallenges = getStageModuleChallenges(activeStageId, modId);
     setPlayMode(modId === 'M4' && modChallenges.length > 0 ? 'blocks' : 'interactive');
     playWoodSound('rotate', soundEnabled);
@@ -167,6 +230,14 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
 
   const handleSwitchQuestion = (nextIdx: number) => {
     if (stageModuleQuestions.length === 0) return;
+    if (nextIdx >= stageModuleQuestions.length) {
+      const nextRound = roundNonce + 1;
+      setRoundNonce(nextRound);
+      setQuestionIdx(0);
+      playWoodSound('success', soundEnabled);
+      onNotify(`已完成本轮全部题目，已自动换新数值开启第 ${nextRound + 1} 轮练习`, 'success');
+      return;
+    }
     const normalized = (nextIdx + stageModuleQuestions.length) % stageModuleQuestions.length;
     setQuestionIdx(normalized);
     playWoodSound('rotate', soundEnabled);
@@ -187,43 +258,14 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* ==================== HEADER: STAGE SELECTOR & PROGRESS SUMMARY ==================== */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#2D2118] tracking-tight">
-            抱抱羊数学实验室 · 四阶六模块
+    <div className="space-y-3.5">
+      {/* ==================== COMPACT EXPANDED HEADER: STAGE SELECTOR & PROGRESS ==================== */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#2D2118] tracking-tight">
+            抱抱羊数学实验室
           </h1>
-          <p className="text-xs sm:text-sm text-[#6B5B4E]">
-            按《四阶段六模块知识图谱 V1.0》构建结构化互动题与原木实操任务，支持随孩子节奏自由跨阶。
-          </p>
-        </div>
-
-        <div className="flex flex-col items-start lg:items-end gap-2">
-          <div className="inline-flex p-1 rounded-2xl bg-[#ECE5D9] overflow-x-auto max-w-full">
-            {DEVELOPMENTAL_STAGES.map((st) => {
-              const active = st.id === activeStageId;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => {
-                    onChangeStage(st.id);
-                    playWoodSound('rotate', soundEnabled);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs sm:text-[13px] whitespace-nowrap transition-all ${
-                    active
-                      ? 'bg-white text-[#2D2118] font-bold shadow-xs'
-                      : 'text-[#6B5B4E] font-medium hover:text-[#2D2118]'
-                  }`}
-                >
-                  {st.id} · {st.name}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-3 text-xs text-[#6B5B4E] font-mono tabular-nums">
+          <div className="flex items-center gap-2.5 text-xs text-[#6B5B4E] font-mono tabular-nums">
             <span className="inline-flex items-center gap-1 text-[#E85334] font-semibold">
               <Flame className="w-3.5 h-3.5" />
               连胜 {streak}
@@ -238,10 +280,33 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
             </span>
           </div>
         </div>
+
+        <div className="inline-flex p-1 rounded-2xl bg-[#ECE5D9] overflow-x-auto max-w-full self-start lg:self-auto">
+          {DEVELOPMENTAL_STAGES.map((st) => {
+            const active = st.id === activeStageId;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => {
+                  onChangeStage(st.id);
+                  playWoodSound('rotate', soundEnabled);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs whitespace-nowrap transition-all ${
+                  active
+                    ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                    : 'text-[#6B5B4E] font-medium hover:text-[#2D2118]'
+                }`}
+              >
+                {st.id} · {st.name}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* ==================== 6 MODULE CARDS ==================== */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      {/* ==================== 6 COMPACT MODULE CARDS ==================== */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
         {MATH_MODULES.map((mod, idx) => {
           const Icon = MODULE_ICONS[mod.id];
           const active = activeModule === mod.id;
@@ -263,35 +328,33 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
               key={mod.id}
               type="button"
               onClick={() => handleSelectModule(mod.id)}
-              className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between gap-2 ${
+              className={`px-2.5 py-2 rounded-2xl border text-left transition-all flex flex-col justify-between gap-1.5 ${
                 active
                   ? 'bg-white border-[#E85334] ring-1 ring-[#E85334]/20 shadow-xs'
                   : 'bg-white/75 border-[#E6DFD3] hover:bg-white hover:border-[#CBBCA6]'
               }`}
             >
-              <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center justify-between gap-1">
                 <span
-                  className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center ${
                     active ? 'bg-[#FEF3F0] text-[#E85334]' : 'bg-[#F5EFE6] text-[#6B5B4E]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5" />
                 </span>
                 <span className="text-[11px] font-mono tabular-nums text-[#8A7968]">
                   {mod.id === 'M4' && modChallenges.length > 0
                     ? `拼搭 ${solvedModChallenges}/${modChallenges.length}`
-                    : `独立 ${independentDone}/${modStageQuestions.length}`}
+                    : `${independentDone}/${modStageQuestions.length}`}
                 </span>
               </div>
 
-              <div className="space-y-0.5">
-                <div className="text-xs sm:text-[13px] font-extrabold text-[#2D2118] flex items-center gap-1">
-                  <span className="font-mono text-[11px] text-[#8A7968]">
-                    0{idx + 1}
-                  </span>
+              <div>
+                <div className="text-xs font-extrabold text-[#2D2118] flex items-center gap-1">
+                  <span className="font-mono text-[10px] text-[#8A7968]">0{idx + 1}</span>
                   <span className="truncate">{mod.name}</span>
                 </div>
-                <p className="text-[11px] text-[#6B5B4E] line-clamp-2 leading-snug">
+                <p className="text-[11px] text-[#6B5B4E] truncate leading-tight mt-0.5">
                   {mod.labSubtitle}
                 </p>
               </div>
@@ -300,10 +363,123 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
         })}
       </div>
 
+      {/* Sentinel watched by IntersectionObserver to collapse header into sticky single-line bar */}
+      <div ref={headerSentinelRef} className="h-px w-full" aria-hidden="true" />
+
+      {/* ==================== STICKY SINGLE-LINE COLLAPSED BAR ON SCROLL ==================== */}
+      {isHeaderCollapsed && (
+        <div className="sticky top-[54px] md:top-16 z-20 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E6DFD3] shadow-[0_4px_14px_rgba(45,33,24,0.06)]">
+          <div className="max-w-7xl mx-auto py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-xs min-w-0">
+              <span className="font-extrabold text-[#E85334] whitespace-nowrap shrink-0">
+                {currentStageMeta.id} {currentStageMeta.name}
+              </span>
+              <span className="text-[#C7BBA9] shrink-0" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-bold text-[#2D2118] whitespace-nowrap shrink-0">
+                {currentModuleMeta.name}
+              </span>
+              <span className="text-[#C7BBA9] shrink-0" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[#6B5B4E] truncate">
+                {playMode === 'blocks' && hasBlockChallenges
+                  ? `原木拼搭实操（${stageModuleChallenges.length}关）`
+                  : currentQuestion
+                  ? `第 ${safeQuestionIdx + 1}/${stageModuleQuestions.length} 题 · ${currentQuestion.title}`
+                  : '互动题'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setQuickSwitcherOpen((v) => !v)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#F5EFE6] border border-[#DFD5C5] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>{quickSwitcherOpen ? '收起' : '展开切换'}</span>
+              {quickSwitcherOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[#E85334]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#6B5B4E]" />
+              )}
+            </button>
+          </div>
+
+          {/* Expandable In-Place Stage & Module Quick Switcher */}
+          {quickSwitcherOpen && (
+            <div className="max-w-7xl mx-auto pb-3 pt-1.5 border-t border-[#EFE9DF] space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#8A7968] mr-1">阶段：</span>
+                {DEVELOPMENTAL_STAGES.map((st) => {
+                  const active = st.id === activeStageId;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        onChangeStage(st.id);
+                        setQuickSwitcherOpen(false);
+                        playWoodSound('rotate', soundEnabled);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${
+                        active
+                          ? 'bg-[#2D2118] text-white font-bold'
+                          : 'bg-white border border-[#E6DFD3] text-[#5E4E41] hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      {st.id} · {st.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#8A7968] mr-1">模块：</span>
+                {MATH_MODULES.map((mod) => {
+                  const active = mod.id === activeModule;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      onClick={() => {
+                        handleSelectModule(mod.id);
+                        setQuickSwitcherOpen(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${
+                        active
+                          ? 'bg-[#E85334] text-white font-bold'
+                          : 'bg-white border border-[#E6DFD3] text-[#5E4E41] hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      {mod.name}
+                    </button>
+                  );
+                })}
+
+                {hasBlockChallenges && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayMode((m) => (m === 'blocks' ? 'interactive' : 'blocks'));
+                      setQuickSwitcherOpen(false);
+                      playWoodSound('rotate', soundEnabled);
+                    }}
+                    className="ml-auto px-2.5 py-1 rounded-lg bg-[#FEF3F0] border border-[#F4C4B7] text-[#C43C20] text-xs font-bold whitespace-nowrap"
+                  >
+                    {playMode === 'blocks' ? '切回趣味互动题' : '切到原木拼搭实操'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ==================== ACTIVE LAB WORKSPACE CARD ==================== */}
       <section className="rounded-3xl bg-white border border-[#E6DFD3] overflow-hidden shadow-xs">
         {/* Top Context & Mode Bar */}
-        <div className="px-4 sm:px-6 py-3.5 bg-[#FAF8F5] border-b border-[#EFE9DF] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-2.5 bg-[#FAF8F5] border-b border-[#EFE9DF] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
             <span className="font-extrabold text-[#2D2118]">
               {currentDocModule} {currentModuleMeta.name}实验室
@@ -362,8 +538,17 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
             soundEnabled={soundEnabled}
             solvedChallengeIds={solvedChallengeIds}
             onMarkChallengeSolved={onMarkChallengeSolved}
-            onPrintChallenge={onPrintChallenge}
+            onPrintChallenge={(chId) =>
+              onPrintChallenge(chId, {
+                stage: activeStageId,
+                module: activeModule,
+                playMode: 'blocks',
+                challengeId: chId,
+                title: stageModuleChallenges.find((c) => c.id === chId)?.title,
+              })
+            }
             onOpenPadMode={onOpenPadMode}
+            savedPxPerCm={savedPxPerCm}
             shopEnabled={shopEnabled}
             shopKits={shopKits}
             onOpenShopDrawer={onOpenShopDrawer}
@@ -436,9 +621,19 @@ export const NumberSenseGamesView: React.FC<NumberSenseGamesViewProps> = ({
               totalInPool={stageModuleQuestions.length}
               mastery={questionMastery[currentQuestion.question_id]}
               soundEnabled={soundEnabled}
+              autoVariationNonce={roundNonce}
               onAttemptResult={handleAttemptResult}
               onNextQuestion={() => handleSwitchQuestion(safeQuestionIdx + 1)}
-              onPrintQuestion={onPrintQuestion}
+              onPrintQuestion={(q) =>
+                onPrintQuestion(q, {
+                  stage: activeStageId,
+                  module: activeModule,
+                  playMode: 'interactive',
+                  questionId: q.question_id,
+                  title: q.title,
+                })
+              }
+              onOpenPadQuestion={(q) => onOpenPadMode('question', undefined, undefined, q)}
             />
           </>
         ) : (

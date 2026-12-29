@@ -16,9 +16,11 @@ import { KitShopDrawer } from './components/KitShopDrawer';
 import { NumberSenseGamesView } from './components/NumberSenseGamesView';
 import { PadMatModal } from './components/PadMatModal';
 import { ParentCenterView } from './components/ParentCenterView';
+import { ReturnToLabContext } from './components/PrintCenterView';
 import { StageAdvisorModal } from './components/StageAdvisorModal';
 import { WorkshopView } from './components/WorkshopView';
-import { STAGE_MAP } from './data/curriculum';
+import { getAllChallenges } from './data/challenges';
+import { STAGE_MAP, getChallengePedagogy } from './data/curriculum';
 import { BUILTIN_QUESTIONS, createDefaultShopConfig } from './data/questionBank';
 import {
   AuthUser,
@@ -41,6 +43,7 @@ import {
   WorkshopMode,
 } from './types/moduwood';
 import { fetchBootstrap } from './utils/apiClient';
+import { sanitizeQuestionList } from './utils/questionSanitizer';
 import { playWoodSound } from './utils/audio';
 import { loadLocalProgress, saveLocalProgress } from './utils/storage';
 
@@ -75,9 +78,11 @@ export default function App() {
   const [labReqModule, setLabReqModule] = useState<MathModuleId | null>(null);
   const [labReqStage, setLabReqStage] = useState<StageId | null>(null);
   const [labReqPlayMode, setLabReqPlayMode] = useState<LabPlayMode | null>(null);
+  const [labReqQuestionId, setLabReqQuestionId] = useState<string | null>(null);
   const [labReqChallengeId, setLabReqChallengeId] = useState<string | null>(null);
   const [printPreselectId, setPrintPreselectId] = useState<string | null>(null);
   const [printPreselectQuestion, setPrintPreselectQuestion] = useState<StructuredQuestion | null>(null);
+  const [returnToLabContext, setReturnToLabContext] = useState<ReturnToLabContext | null>(null);
 
   // Shop Drawer state
   const [shopOpen, setShopOpen] = useState(false);
@@ -86,8 +91,9 @@ export default function App() {
 
   // Secondary Pad 1:1 Mat overlay state
   const [padOpen, setPadOpen] = useState(false);
-  const [padSource, setPadSource] = useState<'challenge' | 'board'>('challenge');
+  const [padSource, setPadSource] = useState<'question' | 'challenge' | 'board'>('challenge');
   const [padChallengeId, setPadChallengeId] = useState<string | undefined>(undefined);
+  const [padQuestion, setPadQuestion] = useState<StructuredQuestion | undefined>(undefined);
   const [padBoardPieces, setPadBoardPieces] = useState<PlacedPiece[]>([]);
 
   // Toast state
@@ -106,7 +112,7 @@ export default function App() {
         if (!active) return;
         if (data.shopConfig) setShopConfig(data.shopConfig);
         if (Array.isArray(data.questions) && data.questions.length > 0) {
-          setQuestions(data.questions);
+          setQuestions(sanitizeQuestionList(data.questions));
         }
         setAdminInitialized(Boolean(data.adminInitialized));
         setStorageBackend(data.storageBackend);
@@ -324,15 +330,35 @@ export default function App() {
     [notify],
   );
 
-  const handlePrintChallenge = useCallback((challengeId: string) => {
-    setPrintPreselectId(challengeId);
-    setParentSubTab('print');
-    setActiveTab('parent');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handlePrintChallenge = useCallback(
+    (challengeId: string, context?: Partial<ReturnToLabContext>) => {
+      const ch = getAllChallenges().find((c) => c.id === challengeId);
+      const ped = ch ? getChallengePedagogy(ch) : null;
+      setReturnToLabContext({
+        stage: context?.stage || ped?.stageId || progress.activeStageId,
+        module: context?.module || ped?.moduleId || 'M4',
+        playMode: 'blocks',
+        challengeId,
+        title: context?.title || ch?.title || '原木拼搭实操',
+      });
+      setPrintPreselectId(challengeId);
+      setParentSubTab('print');
+      setActiveTab('parent');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [progress.activeStageId],
+  );
 
   const handlePrintQuestion = useCallback(
-    (q: StructuredQuestion) => {
+    (q: StructuredQuestion, context?: Partial<ReturnToLabContext>) => {
+      const shortMod = (`M${Number(q.module_id.slice(1)) || 1}`) as MathModuleId;
+      setReturnToLabContext({
+        stage: context?.stage || q.stage,
+        module: context?.module || shortMod,
+        playMode: 'interactive',
+        questionId: q.question_id,
+        title: q.title,
+      });
       setPrintPreselectQuestion(q);
       setParentSubTab('print');
       setActiveTab('parent');
@@ -342,10 +368,29 @@ export default function App() {
     [notify],
   );
 
+  const handleReturnToLab = useCallback(() => {
+    if (!returnToLabContext) return;
+    setProgress((prev) => ({ ...prev, activeStageId: returnToLabContext.stage }));
+    setLabReqStage(returnToLabContext.stage);
+    setLabReqModule(returnToLabContext.module);
+    setLabReqPlayMode(returnToLabContext.playMode);
+    setLabReqQuestionId(returnToLabContext.questionId || null);
+    setLabReqChallengeId(returnToLabContext.challengeId || null);
+    setReturnToLabContext(null);
+    setActiveTab('lab');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [returnToLabContext]);
+
   const handleOpenPadMode = useCallback(
-    (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => {
+    (
+      source: 'question' | 'challenge' | 'board',
+      challengeId?: string,
+      pieces?: PlacedPiece[],
+      question?: StructuredQuestion,
+    ) => {
       setPadSource(source);
       setPadChallengeId(challengeId);
+      setPadQuestion(question);
       setPadBoardPieces(pieces || []);
       setPadOpen(true);
     },
@@ -409,6 +454,7 @@ export default function App() {
     setLabReqModule(null);
     setLabReqStage(null);
     setLabReqPlayMode(null);
+    setLabReqQuestionId(null);
     setLabReqChallengeId(null);
   }, []);
 
@@ -506,6 +552,7 @@ export default function App() {
             requestedModule={labReqModule}
             requestedStage={labReqStage}
             requestedPlayMode={labReqPlayMode}
+            requestedQuestionId={labReqQuestionId}
             requestedChallengeId={labReqChallengeId}
             onConsumeRequest={consumeLabReq}
             soundEnabled={progress.soundEnabled}
@@ -516,6 +563,7 @@ export default function App() {
             onPrintChallenge={handlePrintChallenge}
             onPrintQuestion={handlePrintQuestion}
             onOpenPadMode={handleOpenPadMode}
+            savedPxPerCm={progress.padPxPerCm}
             shopEnabled={shopConfig.enabled}
             shopKits={shopConfig.kits}
             onOpenShopDrawer={(kid) => handleOpenShopDrawer(kid, 'detail')}
@@ -562,6 +610,8 @@ export default function App() {
             onConsumePreselect={consumePrintPreselect}
             onConsumePreselectedQuestion={consumePrintPreselectQuestion}
             onDeleteCustomCard={handleDeleteCustomCard}
+            returnToLabContext={returnToLabContext}
+            onReturnToLab={handleReturnToLab}
             onJumpToLab={handleJumpToLab}
             onJumpToSandbox={handleJumpToSandbox}
             onOpenPadMode={handleOpenPadMode}
@@ -574,7 +624,7 @@ export default function App() {
             storageBackend={storageBackend}
             onAuthChange={handleAuthChange}
             onShopConfigUpdated={setShopConfig}
-            onQuestionsUpdated={setQuestions}
+            onQuestionsUpdated={(next) => setQuestions(sanitizeQuestionList(next))}
             onRestoreProgress={handleRestoreProgress}
             onOpenShopDrawer={handleOpenShopDrawer}
             onNotify={notify}
@@ -662,7 +712,10 @@ export default function App() {
         open={padOpen}
         initialSource={padSource}
         initialChallengeId={padChallengeId}
+        initialQuestion={padQuestion}
+        questions={questions}
         activeKitId={progress.activeKitId}
+        activeStageId={progress.activeStageId}
         boardPieces={padBoardPieces}
         savedPxPerCm={progress.padPxPerCm}
         soundEnabled={progress.soundEnabled}

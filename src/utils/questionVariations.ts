@@ -1,6 +1,7 @@
 import { PIECE_DEFS } from '../data/kits';
 import { PieceType, StageId, StructuredQuestion } from '../types/moduwood';
 import { TowerViewKind } from './gameGenerators';
+import { isStackedLengthCompare } from './questionSanitizer';
 
 export type VariationParamValue = number | string;
 
@@ -81,7 +82,7 @@ function getStageBounds(stage: StageId) {
     case 'S4':
     default:
       return {
-        label: 'S4 同阶安全范围：数量 4–10 块，多格测量与多视角推理，单块积木 ≤ 3u',
+        label: 'S4 同阶安全范围：数量 4–10 块，多格测量与多视角推理，单块积木 ≤ 3 单位',
         countMin: 4,
         countMax: 10,
         decompMin: 6,
@@ -175,6 +176,7 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
   const type = q.interaction.type;
 
   if (type === 'scale_compare') {
+    const stacked = isStackedLengthCompare(q);
     const leftPieces = (st.leftPieces as PieceType[]) || ['cube_1u'];
     const rightPieces = (st.rightPieces as PieceType[]) || ['cube_1u', 'cube_1u'];
     const isUniformCubes =
@@ -187,7 +189,7 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
         controls: [
           {
             key: 'leftCount',
-            label: '左盘块数',
+            label: stacked ? '上排块数' : '左盘块数',
             unit: '块',
             kind: 'number',
             min: bounds.countMin,
@@ -196,7 +198,7 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
           },
           {
             key: 'rightCount',
-            label: '右盘块数',
+            label: stacked ? '下排块数' : '右盘块数',
             unit: '块',
             kind: 'number',
             min: bounds.countMin,
@@ -216,16 +218,16 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
       controls: [
         {
           key: 'swapSides',
-          label: '左右盘对调',
+          label: stacked ? '上下排对调' : '左右盘对调',
           kind: 'select',
           options: [
             { value: 'normal', label: '原方向' },
-            { value: 'swapped', label: '左右互换' },
+            { value: 'swapped', label: stacked ? '上下互换' : '左右互换' },
           ],
         },
         {
           key: 'extraLeftCubes',
-          label: '左盘加减1u块',
+          label: stacked ? '上排加减 1 单位块' : '左盘加减 1 单位块',
           unit: '块',
           kind: 'number',
           min: 0,
@@ -234,7 +236,7 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
         },
         {
           key: 'extraRightCubes',
-          label: '右盘加减1u块',
+          label: stacked ? '下排加减 1 单位块' : '右盘加减 1 单位块',
           unit: '块',
           kind: 'number',
           min: 0,
@@ -575,7 +577,7 @@ export function getQuestionVariationMeta(q: StructuredQuestion): QuestionVariati
         {
           key: 'targetLengthU',
           label: '被测物体长度',
-          unit: 'u(×3cm)',
+          unit: '单位(×3cm)',
           kind: 'number',
           min: minU,
           max: Math.max(minU, maxU),
@@ -636,6 +638,7 @@ export function applyQuestionVariation(
   };
 
   if (type === 'scale_compare') {
+    const stacked = isStackedLengthCompare(base);
     if ('leftCount' in params && 'rightCount' in params) {
       const lc = clamp(Number(params.leftCount), bounds.countMin, bounds.countMax);
       const rc = clamp(Number(params.rightCount), bounds.countMin, bounds.countMax);
@@ -648,16 +651,28 @@ export function applyQuestionVariation(
       };
       const ans = lc > rc ? 'left' : rc > lc ? 'right' : 'equal';
       next.success_rule = { type: 'exact_choice', answer: ans };
-      next.story = `左边盘子里摆了 ${lc} 块，右边盘子里摆了 ${rc} 块，比比哪边更多？`;
-      next.hint_levels = [
-        `先看看左边盘子里有 ${lc} 块，再看看右边盘子里有几块。`,
-        '把两边一对一配成对，看看有没有哪一边多出来。',
-        ans === 'equal'
-          ? `两边都是 ${lc} 块，合起来一样多哦！`
-          : ans === 'left'
-          ? `左边 ${lc} 块比右边 ${rc} 块更多，选「左边更大」吧！`
-          : `右边 ${rc} 块比左边 ${lc} 块更多，选「右边更大」吧！`,
-      ];
+      next.story = stacked
+        ? `上排摆了 ${lc} 块，下排摆了 ${rc} 块。`
+        : `左盘摆了 ${lc} 块，右盘摆了 ${rc} 块。`;
+      next.hint_levels = stacked
+        ? [
+            `先看上排接起来有 ${lc} 块，再看下排接起来有几块。`,
+            '把两排都紧贴左侧起跑线对齐，看看哪一排伸出去更多。',
+            ans === 'equal'
+              ? `上下两排都是 ${lc} 块，长度刚好一样长！`
+              : ans === 'left'
+              ? `上排 ${lc} 块比下排 ${rc} 块更长，选「上排更长」吧！`
+              : `下排 ${rc} 块比上排 ${lc} 块更长，选「下排更长」吧！`,
+          ]
+        : [
+            `先看看左边盘子里有 ${lc} 块，再看看右边盘子里有几块。`,
+            '把两边一对一配成对，看看有没有哪一边多出来。',
+            ans === 'equal'
+              ? `两边都是 ${lc} 块，合起来一样多哦！`
+              : ans === 'left'
+              ? `左边 ${lc} 块比右边 ${rc} 块更多，选「左边更大」吧！`
+              : `右边 ${rc} 块比左边 ${lc} 块更多，选「右边更大」吧！`,
+          ];
       return next;
     }
 
@@ -673,15 +688,25 @@ export function applyQuestionVariation(
     const ans = Math.abs(lv - rv) < 0.01 ? 'equal' : lv > rv ? 'left' : 'right';
     next.initial_state = { ...st, leftPieces, rightPieces };
     next.success_rule = { type: 'exact_choice', answer: ans };
-    next.hint_levels = [
-      '先把两盘里长得一模一样的积木在脑海里抵消掉。',
-      '记住 1 根 2u 长条等于 2 块 1u 方块，3u 长条等于 3 块 1u 方块。',
-      ans === 'equal'
-        ? `两盘折合起来都是 ${lv} 个单位，所以一样大！`
-        : ans === 'left'
-        ? `左盘折合 ${lv} 格，右盘折合 ${rv} 格，左边更大！`
-        : `左盘折合 ${lv} 格，右盘折合 ${rv} 格，右边更大！`,
-    ];
+    next.hint_levels = stacked
+      ? [
+          '把上下两排的积木各自首尾相接，分别算算一共有几格长。',
+          '记住 1 根 2 单位长条等于 2 格长，3 单位长条等于 3 格长。',
+          ans === 'equal'
+            ? `上下两排拼起来都是 ${lv} 格长，所以一样长！`
+            : ans === 'left'
+            ? `上排一共 ${lv} 格长，下排一共 ${rv} 格长，上排更长！`
+            : `上排一共 ${lv} 格长，下排一共 ${rv} 格长，下排更长！`,
+        ]
+      : [
+          '先把两盘里长得一模一样的积木在脑海里抵消掉。',
+          '记住 1 根 2 单位长条等于 2 块 1 单位方块，3 单位长条等于 3 块 1 单位方块。',
+          ans === 'equal'
+            ? `两盘折合起来都是 ${lv} 个单位，所以一样大！`
+            : ans === 'left'
+            ? `左盘折合 ${lv} 格，右盘折合 ${rv} 格，左边更大！`
+            : `左盘折合 ${lv} 格，右盘折合 ${rv} 格，右边更大！`,
+        ];
     return next;
   }
 
@@ -691,7 +716,7 @@ export function applyQuestionVariation(
     const ans = tc === bc ? 'same' : tc > bc ? 'top' : 'bottom';
     next.initial_state = { ...st, topCount: tc, bottomCount: bc };
     next.success_rule = { type: 'exact_choice', answer: ans };
-    next.story = '上排积木挤得紧紧的，下排积木把空隙拉得很宽很宽！';
+    next.story = '上面一排和下面一排各摆着一些积木。';
     next.hint_levels = [
       '不要光看哪排队伍铺得更长，拉宽只是空隙变大哦。',
       `数一数紧挨着的上排有 ${tc} 块，再数一数拉宽的下排有几块。`,
@@ -708,7 +733,7 @@ export function applyQuestionVariation(
     const tc = clamp(Number(params.targetCount), bounds.countMin, bounds.countMax);
     next.initial_state = { ...st, targetCount: tc, maxCount: Math.max(tc + 3, 6) };
     next.success_rule = { type: 'exact_count', answer: tc };
-    next.instruction = `请往托盘里放入正好 ${tc} 块小积木，放好后点「检查一下」！`;
+    next.instruction = `往托盘里放入正好 ${tc} 块小积木。`;
     next.hint_levels = [
       '放一块、数一个数，做到手口一致不跳数。',
       `数到 ${tc} 就要停手，如果多放了可以点「拿走 1 块」。`,
@@ -735,8 +760,8 @@ export function applyQuestionVariation(
       required_solution_count: req,
       min_per_basket: minPer,
     };
-    next.story = `现在一共有 ${total} 块小积木，要把它们分进左右两个篮子（每篮至少 ${minPer} 块）。`;
-    next.instruction = `移动积木，找出 ${req} 种不同的分法，并点「记下这种分法」！`;
+    next.story = `一共有 ${total} 块小积木，分进左右两个篮子（每篮至少 ${minPer} 块）。`;
+    next.instruction = `找出 ${req} 种不同的分法。`;
     next.hint_levels = [
       `先在左边放 ${total - minPer} 块、右边放 ${minPer} 块，记下第一种分法。`,
       '每次从左篮搬 1 块到右篮，就会变成一种全新的分法！',
@@ -755,8 +780,8 @@ export function applyQuestionVariation(
     const need = target - start;
     next.initial_state = { ...st, startCount: start, targetCount: target };
     next.success_rule = { type: 'exact_add', answer: need };
-    next.story = `托盘里已经有 ${start} 块小积木啦，一共需要凑齐 ${target} 块积木。`;
-    next.instruction = `请往空位里一块一块添积木，看看还需要再来几块就够 ${target} 块？`;
+    next.story = `托盘里已经有 ${start} 块小积木，一共需要凑齐 ${target} 块。`;
+    next.instruction = `还需要再添几块积木，才能凑齐 ${target} 块？`;
     next.hint_levels = [
       `盘子里已有 ${start} 块，数一数右边还空着几个虚线格子。`,
       `从 ${start} 接着往后数，每添 1 块就数一个数，直到数到 ${target}。`,
@@ -780,8 +805,8 @@ export function applyQuestionVariation(
       rightCount,
     };
     next.success_rule = { type: 'equal_baskets', targetEach, answer: targetEach };
-    next.story = `左边篮子有 ${leftCount} 块积木，右边篮子有 ${rightCount} 块积木，天平歪啦！`;
-    next.instruction = '从多的那边移积木到少的那边，让两个篮子里的积木一样多！';
+    next.story = `左篮有 ${leftCount} 块积木，右篮有 ${rightCount} 块积木。`;
+    next.instruction = '移动积木，让两个篮子里的积木一样多。';
     next.hint_levels = [
       `现在${rightHeavy ? '右边' : '左边'}更多，我们要从${rightHeavy ? '右篮往左篮' : '左篮往右篮'}搬。`,
       '每搬过去 1 块，两边的差距就会一下子缩小 2 块哦！',
@@ -811,8 +836,8 @@ export function applyQuestionVariation(
       deltaAmount: delta,
     };
     next.success_rule = { type: 'exact_choice', answer: ans };
-    next.story = `左边篮子原有 ${lc} 块积木，右边篮子原有 ${rc} 块积木。`;
-    next.instruction = `先别动手！猜一猜：如果给${sideLabel}${actLabel}，哪边会更多？`;
+    next.story = `左篮原有 ${lc} 块积木，右篮原有 ${rc} 块积木。`;
+    next.instruction = `如果给${sideLabel}${actLabel}，哪边会更多？`;
     next.hint_levels = [
       `先记住现在两边分别是左 ${lc} 块、右 ${rc} 块。`,
       `${sideLabel}${actLabel}之后，会变成 ${deltaSide === 'left' ? finalL : finalR} 块哦。`,
@@ -838,7 +863,7 @@ export function applyQuestionVariation(
     const nr = clamp(ref.r + dir.dr, 0, rows - 1);
     const nc = clamp(ref.c + dir.dc, 0, cols - 1);
     next.success_rule = { type: 'target_cell', row: nr, col: nc };
-    next.instruction = `以你面对屏幕的方向为准，把积木放到${ref.label}的「${dir.text}」紧挨着的格子里！`;
+    next.instruction = `把积木放到${ref.label}的「${dir.text}」紧挨着的格子里。`;
     next.hint_levels = [
       `先用小手指找到画面里的${ref.label}。`,
       `从${ref.label}出发，往「${dir.text}」方向找紧邻的那一格。`,
@@ -864,7 +889,7 @@ export function applyQuestionVariation(
       );
     }
     next.initial_state = { ...st, heights, ask };
-    next.instruction = `顺着角色红色箭头从「${VIEW_LABELS[ask]}」看过去，看到的图形是哪一幅？`;
+    next.instruction = `从「${VIEW_LABELS[ask]}」看过去，看到的图形是哪一幅？`;
     return next;
   }
 
@@ -894,7 +919,7 @@ export function applyQuestionVariation(
     next.hint_levels = [
       '不要忘了藏在高层积木底下的支撑积木哦！',
       '一层一层数：先数紧贴底板的最底层，再数第二层、第三层。',
-      `把每一层加起来，这座积木塔一共用了 ${total} 块 1u 方块！`,
+      `把每一层加起来，这座积木塔一共用了 ${total} 块 1 单位方块！`,
     ];
     return next;
   }
@@ -918,8 +943,8 @@ export function applyQuestionVariation(
     const choices = Array.from(new Set([answer, ...palette.slice(0, 3)])).slice(0, 3);
     next.initial_state = { ...st, sequence, choices };
     next.success_rule = { type: 'exact_choice', answer };
-    next.story = `抱抱羊按「${rule}」的小火车规律摆了一排实木积木，第 ${blankIdx + 1} 格空着呢！`;
-    next.instruction = `找一找「${rule}」的循环节奏，问号格里应该放哪一块积木？`;
+    next.story = `一排积木按规律排成一列，第 ${blankIdx + 1} 格空着。`;
+    next.instruction = '问号格里应该放哪一块积木？';
     next.hint_levels = [
       '从左到右把积木形状念出节奏来，听听哪几个是一组重复的。',
       `这排积木是按「${rule}」一组一组循环重复的哦。`,
@@ -945,8 +970,8 @@ export function applyQuestionVariation(
       maxUnits: Math.max(answer + 2, 5),
     };
     next.success_rule = { type: 'exact_units', answer };
-    next.story = `这次的${objectName}刚好有 ${targetLengthU * 3}cm（${targetLengthU}u）长，请你用「${PIECE_DEFS[unitPiece].shortName}」紧挨着量一量！`;
-    next.instruction = `一块接一块排齐不留缝，量出${objectName}刚好需要几块「${PIECE_DEFS[unitPiece].shortName}」？`;
+    next.story = `用「${PIECE_DEFS[unitPiece].shortName}」量一量这件${objectName}的长度。`;
+    next.instruction = `量出${objectName}需要几块「${PIECE_DEFS[unitPiece].shortName}」？`;
     next.hint_levels = [
       '第一块积木一定要紧紧对齐左边的黑色起点线。',
       '一块接一块往右排，直到刚好对齐右边的红色虚线。',
@@ -968,7 +993,7 @@ export function applyQuestionVariation(
       choices: buildUniqueChoices(nextAns, 1, 16),
     };
     next.success_rule = { type: 'exact_number', answer: nextAns };
-    next.instruction = `根据上面的等量线索推一推：${qty} 块「${PIECE_DEFS[baseLeft[0]].shortName}」等于几块右边的积木？`;
+    next.instruction = `${qty} 块「${PIECE_DEFS[baseLeft[0]].shortName}」等于几块右边的积木？`;
     next.hint_levels = [
       `先看上面线索，1 块「${PIECE_DEFS[baseLeft[0]].shortName}」能换几块？`,
       `现在左盘摆了 ${qty} 块，把每块换出的数量合在一起数一数。`,

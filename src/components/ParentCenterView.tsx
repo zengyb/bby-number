@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ArrowLeft,
   ClipboardCheck,
   Compass,
   Printer,
@@ -20,6 +21,7 @@ import {
   MasteryLevel,
   MathModuleId,
   ParentSubTab,
+  PlacedPiece,
   QuestionMasteryRecord,
   ShopConfig,
   StageId,
@@ -29,7 +31,7 @@ import {
 import { AbilityArchiveView } from './AbilityArchiveView';
 import { AccountAdminView } from './AccountAdminView';
 import { CurriculumSystemView } from './CurriculumSystemView';
-import { PrintCenterView } from './PrintCenterView';
+import { PrintCenterView, ReturnToLabContext } from './PrintCenterView';
 
 interface ParentCenterViewProps {
   subTab: ParentSubTab;
@@ -53,9 +55,16 @@ interface ParentCenterViewProps {
   onConsumePreselect: () => void;
   onConsumePreselectedQuestion: () => void;
   onDeleteCustomCard: (id: string) => void;
+  returnToLabContext?: ReturnToLabContext | null;
+  onReturnToLab?: () => void;
   onJumpToLab: (moduleId: MathModuleId, stageId: StageId, preferredMode?: LabPlayMode) => void;
   onJumpToSandbox: (kitId: KitId) => void;
-  onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string) => void;
+  onOpenPadMode: (
+    source: 'question' | 'challenge' | 'board',
+    challengeId?: string,
+    pieces?: PlacedPiece[],
+    question?: StructuredQuestion,
+  ) => void;
   shopConfig: ShopConfig;
   questions: StructuredQuestion[];
   questionMastery: Record<string, QuestionMasteryRecord>;
@@ -105,6 +114,8 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
   onConsumePreselect,
   onConsumePreselectedQuestion,
   onDeleteCustomCard,
+  returnToLabContext = null,
+  onReturnToLab,
   onJumpToLab,
   onJumpToSandbox,
   onOpenPadMode,
@@ -154,6 +165,18 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
             );
           })}
         </div>
+
+        {subTab === 'print' && returnToLabContext && onReturnToLab && (
+          <button
+            type="button"
+            onClick={onReturnToLab}
+            title={`返回：${returnToLabContext.title}`}
+            className="px-3.5 py-2 rounded-xl bg-[#2D2118] hover:bg-[#1E1610] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            返回刚才的题目
+          </button>
+        )}
       </div>
 
       {/* Sub-Tab 1 (Default): Child Math Ability Growth Archive */}
@@ -205,6 +228,8 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
           onConsumePreselect={onConsumePreselect}
           onConsumePreselectedQuestion={onConsumePreselectedQuestion}
           onDeleteCustomCard={onDeleteCustomCard}
+          returnToLabContext={returnToLabContext}
+          onReturnToLab={onReturnToLab}
           shopEnabled={shopConfig.enabled}
           onOpenShopDrawer={(kid) => onOpenShopDrawer(kid, 'detail')}
           onNotify={onNotify}
@@ -229,7 +254,7 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
               <Ruler className="w-4 h-4 text-[#E85334]" />
               <div className="text-xs font-bold text-[#2D2118]">3 秒实物校准</div>
               <p className="text-[11px] text-[#6B5B4E] leading-relaxed">
-                拿一颗 3×3cm 立方体直接贴在屏幕上方比对点选，自动记住当前设备 1:1 缩放比例。
+                拿一颗 3×3cm 的 1 单位方块直接贴在屏幕上方比对点选，自动记住当前设备 1:1 缩放比例。
               </p>
             </div>
             <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-1.5">
@@ -251,11 +276,27 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => onOpenPadMode('challenge', firstKitChallengeId)}
+              onClick={() => {
+                const firstStageQ =
+                  questions.find((q) => q.enabled !== false && q.stage === activeStageId) ||
+                  questions.find((q) => q.enabled !== false);
+                if (firstStageQ) {
+                  onOpenPadMode('question', undefined, undefined, firstStageQ);
+                } else {
+                  onOpenPadMode('challenge', firstKitChallengeId);
+                }
+              }}
               className="px-5 py-3 rounded-xl bg-[#2D2118] hover:bg-[#1E1610] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors"
             >
               <Tablet className="w-4 h-4" />
-              启动 Pad 1:1 电子垫板
+              启动 Pad 1:1 互动题垫板
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenPadMode('challenge', firstKitChallengeId)}
+              className="px-4 py-3 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#DFD5C5] text-xs sm:text-sm font-semibold text-[#2D2118]"
+            >
+              打开几何拼搭底图卡
             </button>
             <button
               type="button"

@@ -5,33 +5,35 @@ import { getPolyBounds } from '../utils/geometry';
 
 interface ProportionalBlockProps {
   type: PieceType;
-  /** Exact pixels per 1u (3cm) physical module unit */
+  /** Exact pixels per 1-unit (3cm) physical module unit */
   unitPx?: number;
-  /** Subtle internal 1u bevel/seam ticks for bars & cylinders without showing numbers */
+  /** Subtle internal 1-unit bevel/seam ticks for bars & cylinders without showing numbers */
   showUnitSeam?: boolean;
   /** Optional subtle volume text inside block (disabled by default in comparison games) */
   showLabel?: boolean;
+  /** Zero horizontal/vertical SVG padding so blocks placed edge-to-edge align to exact pixel length */
+  flush?: boolean;
   className?: string;
 }
 
 /**
  * True-scale proportional SVG wooden block renderer.
- * Every piece strictly obeys its real 3cm (1u) geometric dimensions so children
- * can visually compare lengths, circles, cylinders, and volumes (e.g. 2u vs 3u,
- * 1u+1u vs 2u, 2×cyl_1u vs cyl_2u) at a glance without distorted thumbnails.
+ * Every piece strictly obeys its real 3cm (1-unit) geometric dimensions so children
+ * can visually compare lengths, circles, cylinders, and volumes at a glance.
  */
 export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
   type,
   unitPx = 28,
   showUnitSeam = true,
   showLabel = false,
+  flush = false,
   className = '',
 }) => {
   const def = PIECE_DEFS[type];
   const wood = WOOD_META[def.wood];
   const b = getPolyBounds(def.poly);
 
-  const pad = 3;
+  const pad = flush ? 0 : 3;
   const wPx = Math.round(b.w * unitPx);
   const hPx = Math.round(b.h * unitPx);
   const svgW = wPx + pad * 2;
@@ -39,6 +41,7 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
 
   const cx = pad + wPx / 2;
   const cy = pad + hPx / 2;
+  const volLabel = def.volume === 0.5 ? '半' : `${def.volume}`;
 
   // 1u upright wooden cylinder (Ø3×3cm)
   if (def.shapeKind === 'circle') {
@@ -93,7 +96,7 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
             fill="#2D2118"
             fillOpacity={0.88}
           >
-            {def.volume}u
+            {volLabel}
           </text>
         )}
       </svg>
@@ -196,15 +199,20 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
             fill="#2D2118"
             fillOpacity={0.86}
           >
-            {def.volume}u
+            {volLabel}
           </text>
         )}
       </svg>
     );
   }
 
+  const inset = flush ? 0.8 : 0;
   const pts = def.poly
-    .map(([px, py]) => `${(px - b.minX) * unitPx + pad},${(py - b.minY) * unitPx + pad}`)
+    .map(([px, py]) => {
+      const rx = (px - b.minX) * (wPx - inset * 2) / Math.max(0.001, b.w) + pad + inset;
+      const ry = (py - b.minY) * (hPx - inset * 2) / Math.max(0.001, b.h) + pad + inset;
+      return `${rx.toFixed(2)},${ry.toFixed(2)}`;
+    })
     .join(' ');
 
   const isRect = def.poly.length === 4;
@@ -221,12 +229,14 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
       aria-label={def.shortName}
     >
       {/* Subtle tactile ground shadow */}
-      <polygon
-        points={pts}
-        fill="#2D2118"
-        fillOpacity={0.11}
-        transform="translate(1.2, 1.8)"
-      />
+      {!flush && (
+        <polygon
+          points={pts}
+          fill="#2D2118"
+          fillOpacity={0.11}
+          transform="translate(1.2, 1.8)"
+        />
+      )}
 
       {/* Main natural wood polygon */}
       <polygon
@@ -291,7 +301,7 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
           y1={pad + hPx - 3}
           x2={pad + wPx - 2}
           y2={pad + hPx - 3}
-          stroke="#FAF3E7"
+          stroke="#8C6538"
           strokeWidth={1.6}
           strokeDasharray="3 2"
         />
@@ -306,10 +316,10 @@ export const ProportionalBlock: React.FC<ProportionalBlockProps> = ({
           fontSize={Math.max(9, Math.min(11, Math.round(unitPx * 0.36)))}
           fontFamily="JetBrains Mono, monospace"
           fontWeight={700}
-          fill={def.wood === 'walnut' ? '#FAF3E7' : '#2D2118'}
+          fill="#2D2118"
           fillOpacity={0.85}
         >
-          {def.volume}u
+          {volLabel}
         </text>
       )}
     </svg>

@@ -13,6 +13,11 @@ import {
   createDefaultShopConfig,
   validateStructuredQuestion,
 } from '../src/data/questionBank';
+import {
+  BUILTIN_QUESTION_SEED_VERSION,
+  sanitizeQuestionList,
+  sanitizeStructuredQuestion,
+} from '../src/utils/questionSanitizer';
 import type {
   AuthUser,
   ShopConfig,
@@ -223,15 +228,27 @@ async function ensureSeeded(env: Env): Promise<void> {
       .bind('shop_config', JSON.stringify(def), Date.now())
       .run();
   }
-  const existingQRows = await env.DB.prepare('SELECT question_id FROM questions').all<{
+  const seedVerRow = await env.DB.prepare('SELECT value_json FROM app_kv WHERE key = ?')
+    .bind('question_seed_version')
+    .first<{ value_json: string }>();
+  const storedSeedVer = seedVerRow ? String(seedVerRow.value_json).replace(/^"|"$/g, '') : '';
+  const needsSeedRefresh = storedSeedVer !== BUILTIN_QUESTION_SEED_VERSION;
+
+  const existingQRows = await env.DB.prepare('SELECT question_id, enabled FROM questions').all<{
     question_id: string;
+    enabled: number;
   }>();
-  const existingIds = new Set((existingQRows.results || []).map((r) => r.question_id));
+  const existingMap = new Map(
+    (existingQRows.results || []).map((r) => [r.question_id, r.enabled !== 0]),
+  );
   for (let i = 0; i < BUILTIN_QUESTIONS.length; i++) {
-    const q = BUILTIN_QUESTIONS[i];
-    if (existingIds.has(q.question_id)) continue;
+    const rawQ = BUILTIN_QUESTIONS[i];
+    const exists = existingMap.has(rawQ.question_id);
+    if (exists && !needsSeedRefresh) continue;
+    const preservedEnabled = exists ? existingMap.get(rawQ.question_id)! : rawQ.enabled !== false;
+    const q = sanitizeStructuredQuestion({ ...rawQ, enabled: preservedEnabled });
     await env.DB.prepare(
-      'INSERT OR IGNORE INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(question_id) DO UPDATE SET module_id = excluded.module_id, stage = excluded.stage, difficulty = excluded.difficulty, knowledge_id = excluded.knowledge_id, sort_order = excluded.sort_order, payload_json = excluded.payload_json, updated_at = excluded.updated_at',
     )
       .bind(
         q.question_id,
@@ -246,13 +263,20 @@ async function ensureSeeded(env: Env): Promise<void> {
       )
       .run();
   }
+  if (needsSeedRefresh) {
+    await env.DB.prepare(
+      'INSERT INTO app_kv (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+    )
+      .bind('question_seed_version', JSON.stringify(BUILTIN_QUESTION_SEED_VERSION), Date.now())
+      .run();
+  }
 }
 
 async function listAllQuestions(env: Env): Promise<StructuredQuestion[]> {
   const { results } = await env.DB.prepare(
     'SELECT payload_json FROM questions ORDER BY sort_order ASC, updated_at DESC',
   ).all<{ payload_json: string }>();
-  return results.map((r) => JSON.parse(r.payload_json) as StructuredQuestion);
+  return sanitizeQuestionList(results.map((r) => JSON.parse(r.payload_json) as StructuredQuestion));
 }
 
 async function getShopConfig(env: Env): Promise<ShopConfig> {

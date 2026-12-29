@@ -8,6 +8,11 @@ import {
   createDefaultShopConfig,
   validateStructuredQuestion,
 } from './src/data/questionBank';
+import {
+  BUILTIN_QUESTION_SEED_VERSION,
+  sanitizeQuestionList,
+  sanitizeStructuredQuestion,
+} from './src/utils/questionSanitizer';
 import type {
   AuthUser,
   LocalAppProgress,
@@ -26,6 +31,7 @@ interface StoredUser {
 }
 
 interface PersistedStore {
+  seedVersion?: string;
   shopConfig: ShopConfig;
   questions: StructuredQuestion[];
   users: StoredUser[];
@@ -178,8 +184,9 @@ let cachedStore: PersistedStore | null = null;
 
 function createSeedStore(): PersistedStore {
   return {
+    seedVersion: BUILTIN_QUESTION_SEED_VERSION,
     shopConfig: createDefaultShopConfig(),
-    questions: BUILTIN_QUESTIONS.map((q) => ({ ...q })),
+    questions: sanitizeQuestionList(BUILTIN_QUESTIONS.map((q) => ({ ...q }))),
     users: [],
     progressByUser: {},
   };
@@ -196,36 +203,57 @@ function loadLocalStore(): PersistedStore {
           ? [...parsed.questions]
           : BUILTIN_QUESTIONS.map((q) => ({ ...q }));
 
-      // Incremental seed merge: add any new built-in questions by question_id without overwriting admin edits
-      const existingIds = new Set(existingQuestions.map((q) => q.question_id));
-      let addedNew = false;
-      for (const bq of BUILTIN_QUESTIONS) {
-        if (!existingIds.has(bq.question_id)) {
-          existingQuestions.push({ ...bq });
-          existingIds.add(bq.question_id);
-          addedNew = true;
-        }
-      }
-      if (addedNew) {
-        const orderMap = new Map(BUILTIN_QUESTIONS.map((q, idx) => [q.question_id, idx]));
-        existingQuestions.sort((a, b) => {
-          const oa = orderMap.has(a.question_id) ? orderMap.get(a.question_id)! : 9999;
-          const ob = orderMap.has(b.question_id) ? orderMap.get(b.question_id)! : 9999;
-          if (oa !== ob) return oa - ob;
-          return a.question_id.localeCompare(b.question_id);
+      const builtinMap = new Map(BUILTIN_QUESTIONS.map((q) => [q.question_id, q]));
+      const existingMap = new Map(existingQuestions.map((q) => [q.question_id, q]));
+      const needsSeedRefresh = parsed.seedVersion !== BUILTIN_QUESTION_SEED_VERSION;
+      let mutated = needsSeedRefresh;
+
+      let mergedQuestions: StructuredQuestion[];
+      if (needsSeedRefresh) {
+        // Refresh all built-in questions to latest copy/layout while preserving enabled flags & custom admin questions
+        const refreshedBuiltins = BUILTIN_QUESTIONS.map((bq) => {
+          const prev = existingMap.get(bq.question_id);
+          return sanitizeStructuredQuestion({
+            ...bq,
+            enabled: prev ? prev.enabled : bq.enabled,
+          });
         });
+        const customQuestions = existingQuestions
+          .filter((q) => !builtinMap.has(q.question_id))
+          .map((q) => sanitizeStructuredQuestion(q));
+        mergedQuestions = [...refreshedBuiltins, ...customQuestions];
+      } else {
+        // Incremental seed merge for any newly added built-in question IDs
+        const nextList = existingQuestions.map((q) => sanitizeStructuredQuestion(q));
+        for (const bq of BUILTIN_QUESTIONS) {
+          if (!existingMap.has(bq.question_id)) {
+            nextList.push(sanitizeStructuredQuestion({ ...bq }));
+            mutated = true;
+          }
+        }
+        if (mutated) {
+          const orderMap = new Map(BUILTIN_QUESTIONS.map((q, idx) => [q.question_id, idx]));
+          nextList.sort((a, b) => {
+            const oa = orderMap.has(a.question_id) ? orderMap.get(a.question_id)! : 9999;
+            const ob = orderMap.has(b.question_id) ? orderMap.get(b.question_id)! : 9999;
+            if (oa !== ob) return oa - ob;
+            return a.question_id.localeCompare(b.question_id);
+          });
+        }
+        mergedQuestions = nextList;
       }
 
       cachedStore = {
+        seedVersion: BUILTIN_QUESTION_SEED_VERSION,
         shopConfig: parsed.shopConfig || createDefaultShopConfig(),
-        questions: existingQuestions,
+        questions: mergedQuestions,
         users: Array.isArray(parsed.users) ? parsed.users : [],
         progressByUser:
           parsed.progressByUser && typeof parsed.progressByUser === 'object'
             ? parsed.progressByUser
             : {},
       };
-      if (addedNew) {
+      if (mutated) {
         persistLocalStore(cachedStore);
       }
       return cachedStore;
@@ -278,13 +306,25 @@ async function ensureD1Ready(): Promise<void> {
     ]);
   }
 
-  const existingQRows = await d1Query<{ question_id: string }>('SELECT question_id FROM questions');
-  const existingQIds = new Set(existingQRows.map((r) => r.question_id));
+  const seedVerRows = await d1Query<{ value_json: string }>(
+    'SELECT value_json FROM app_kv WHERE key = ?',
+    ['question_seed_version'],
+  );
+  const storedSeedVer = seedVerRows[0] ? String(seedVerRows[0].value_json).replace(/^"|"$/g, '') : '';
+  const needsSeedRefresh = storedSeedVer !== BUILTIN_QUESTION_SEED_VERSION;
+
+  const existingQRows = await d1Query<{ question_id: string; enabled: number }>(
+    'SELECT question_id, enabled FROM questions',
+  );
+  const existingQMap = new Map(existingQRows.map((r) => [r.question_id, r.enabled !== 0]));
   for (let i = 0; i < BUILTIN_QUESTIONS.length; i++) {
-    const q = BUILTIN_QUESTIONS[i];
-    if (existingQIds.has(q.question_id)) continue;
+    const rawQ = BUILTIN_QUESTIONS[i];
+    const exists = existingQMap.has(rawQ.question_id);
+    if (exists && !needsSeedRefresh) continue;
+    const preservedEnabled = exists ? existingQMap.get(rawQ.question_id)! : rawQ.enabled !== false;
+    const q = sanitizeStructuredQuestion({ ...rawQ, enabled: preservedEnabled });
     await d1Query(
-      'INSERT OR IGNORE INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(question_id) DO UPDATE SET module_id = excluded.module_id, stage = excluded.stage, difficulty = excluded.difficulty, knowledge_id = excluded.knowledge_id, sort_order = excluded.sort_order, payload_json = excluded.payload_json, updated_at = excluded.updated_at',
       [
         q.question_id,
         q.module_id,
@@ -296,6 +336,12 @@ async function ensureD1Ready(): Promise<void> {
         JSON.stringify(q),
         Date.now(),
       ],
+    );
+  }
+  if (needsSeedRefresh) {
+    await d1Query(
+      'INSERT INTO app_kv (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+      ['question_seed_version', JSON.stringify(BUILTIN_QUESTION_SEED_VERSION), Date.now()],
     );
   }
   d1Bootstrapped = true;
@@ -335,9 +381,9 @@ async function listAllQuestions(): Promise<StructuredQuestion[]> {
     const rows = await d1Query<{ payload_json: string }>(
       'SELECT payload_json FROM questions ORDER BY sort_order ASC, updated_at DESC',
     );
-    return rows.map((r) => JSON.parse(r.payload_json) as StructuredQuestion);
+    return sanitizeQuestionList(rows.map((r) => JSON.parse(r.payload_json) as StructuredQuestion));
   }
-  return loadLocalStore().questions;
+  return sanitizeQuestionList(loadLocalStore().questions);
 }
 
 async function upsertQuestion(q: StructuredQuestion): Promise<StructuredQuestion[]> {

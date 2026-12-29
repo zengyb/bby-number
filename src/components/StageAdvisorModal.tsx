@@ -225,7 +225,7 @@ function computeStageRecommendation(
     return {
       stageId: 'S3',
       badge: '适龄稳步 · 最佳匹配',
-      reason: '精准匹配 S3 关系分解期：借助全龄套 3u 长条与 1.5cm 薄片，把 10 以内补数、单位测量和图形割补一次打通。',
+      reason: '精准匹配 S3 关系分解期：借助全龄套 3 单位长条与 1.5cm 薄片，把 10 以内补数、单位测量和图形割补一次打通。',
     };
   }
 

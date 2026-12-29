@@ -697,7 +697,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#EFE9DF]">
           <div className="space-y-1">
             <div className="text-xs text-[#2F6B55] font-semibold">
-              家长会员账号 · {authUser.plan === 'pro' ? '进阶会员' : '基础免费版（已预留付费升级权益）'}
+              家长会员账号 · {authUser.plan === 'pro' ? '进阶会员' : '基础免费版'}
             </div>
             <h2 className="text-xl font-extrabold text-[#2D2118]">{authUser.displayName}</h2>
             <div className="text-xs text-[#6B5B4E] font-mono">@{authUser.username}</div>

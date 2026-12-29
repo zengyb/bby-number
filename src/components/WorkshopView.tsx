@@ -25,6 +25,7 @@ import {
   KitSpec,
   PieceType,
   PlacedPiece,
+  StructuredQuestion,
   ViewDimension,
   WorkshopMode,
 } from '../types/moduwood';
@@ -45,7 +46,12 @@ interface WorkshopViewProps {
   onSelectKit: (kitId: KitId) => void;
   soundEnabled: boolean;
   onSaveCustomCard: (card: CustomPrintCard) => void;
-  onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => void;
+  onOpenPadMode: (
+    source: 'question' | 'challenge' | 'board',
+    challengeId?: string,
+    pieces?: PlacedPiece[],
+    question?: StructuredQuestion,
+  ) => void;
   shopEnabled?: boolean;
   shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
@@ -351,7 +357,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
         prev.map((p) => (p.uid === selectedPiece.uid ? { ...p, z: nextZ } : p)),
       );
       playWoodSound('rotate', soundEnabled);
-      onNotify(nextZ > 0 ? `已叠高至 +${nextZ}u 层，切到「3D 立体」可侧视观察` : '已放回托盘底层');
+      onNotify(nextZ > 0 ? `已叠高至 +${nextZ} 层，切到「3D 立体」可侧视观察` : '已放回托盘底层');
     } else {
       onNotify('目标高度层已有积木占领，请先换个位置', 'warn');
     }
@@ -554,11 +560,11 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
       onNotify('请先在托盘底面摆出图形再生成 1:1 底图', 'warn');
       return;
     }
-    const cleanTitle = customCardTitle.trim() || `我的原木创意图 (${totalU}u)`;
+    const cleanTitle = customCardTitle.trim() || `我的原木创意图 (${totalU} 单位)`;
     const card: CustomPrintCard = {
       id: `custom_${Date.now()}`,
       title: cleanTitle,
-      note: customCardNote.trim() || `试着用实木积木严丝合缝铺满这个 ${totalU}u 轮廓吧！`,
+      note: customCardNote.trim() || `试着用实木积木严丝合缝铺满这个 ${totalU} 单位轮廓吧！`,
       createdAt: Date.now(),
       kitId: activeKitId,
       totalU,
@@ -848,7 +854,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] font-mono tabular-nums text-[#83705E]">
-                        {def.dimText}cm · {def.volume}u
+                        {def.dimText}cm · {def.volume === 0.5 ? '半单位' : `${def.volume} 单位`}
                       </div>
                     </div>
                   </button>
@@ -928,7 +934,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
             {viewDim === '2d' ? (
               <div className="wood-frame-surface w-full max-w-[600px] p-2.5 sm:p-3.5 rounded-2xl">
                 <div className="flex items-center justify-between px-1 mb-1.5 text-[11px] text-[#5B4531]">
-                  <span className="font-mono tabular-nums">原木底盘 · 24×18cm (8×6u)</span>
+                  <span className="font-mono tabular-nums">原木底盘 · 24×18cm（8×6 格）</span>
                   <span className="hidden sm:inline">拖拽吸附 · 双三角靠近自动互嵌</span>
                 </div>
 
@@ -1125,11 +1131,11 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                               fontSize={fontSize}
                               fontFamily="JetBrains Mono, monospace"
                               fontWeight={600}
-                              fill={def.wood === 'walnut' ? '#FAF3E7' : '#2D2118'}
+                              fill="#2D2118"
                               fillOpacity={0.84}
                               pointerEvents="none"
                             >
-                              {zLevel > 0 ? `${def.volume}u↑` : `${def.volume}u`}
+                              {zLevel > 0 ? `${def.volume === 0.5 ? '半' : def.volume}↑` : `${def.volume === 0.5 ? '半' : def.volume}`}
                             </text>
                             {isSelected && !isDragging &&
                               (isCircle ? (
@@ -1236,8 +1242,8 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between px-1 mt-1.5 text-[11px] font-mono tabular-nums text-[#6B5B4E]">
-                  <span>已摆 {totalU}u · 共 {placedPieces.length} 块</span>
-                  <span>1u = 3cm</span>
+                  <span>已摆 {totalU} 单位 · 共 {placedPieces.length} 块</span>
+                  <span>1 单位 = 3cm</span>
                 </div>
               </div>
             ) : (
@@ -1251,8 +1257,8 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                   <span>
                     <strong className="text-[#2D2118]">{PIECE_DEFS[selectedPiece.type].name}</strong>
                     <span className="font-mono tabular-nums ml-1.5">
-                      {PIECE_DEFS[selectedPiece.type].volume}u
-                      {selectedPiece.z > 0 ? ` · 层+${selectedPiece.z}u` : ''}
+                      {PIECE_DEFS[selectedPiece.type].volume === 0.5 ? '半单位' : `${PIECE_DEFS[selectedPiece.type].volume} 单位`}
+                      {selectedPiece.z > 0 ? ` · 叠高+${selectedPiece.z}` : ''}
                     </span>
                   </span>
                 ) : (
@@ -1348,7 +1354,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                         {def.shortName}
                       </span>
                       <span className="text-[10px] font-mono tabular-nums text-[#6B5B4E]">
-                        {limitByKit ? `余 ${remain}/${total}` : `${def.volume}u`}
+                        {limitByKit ? `余 ${remain}/${total}` : def.volume === 0.5 ? '半单位' : `${def.volume} 单位`}
                       </span>
                     </button>
                   );
@@ -1366,10 +1372,10 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="p-3 rounded-xl bg-white border border-[#E6DFD3]">
-                <div className="text-[11px] text-[#6B5B4E]">当前总当量</div>
+                <div className="text-[11px] text-[#6B5B4E]">当前总单位数</div>
                 <div className="text-lg font-extrabold font-mono tabular-nums text-[#2D2118] mt-0.5">
                   {totalU}
-                  <span className="text-xs font-semibold ml-0.5 text-[#6B5B4E]">u</span>
+                  <span className="text-xs font-semibold ml-1 text-[#6B5B4E]">单位</span>
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-white border border-[#E6DFD3]">
@@ -1388,7 +1394,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
 
               {insights.length === 0 ? (
                 <p className="text-xs text-[#7D6C5D] leading-relaxed">
-                  放 2 颗 1u 方块与 1 根 2u 长条，或拼合双三角柱，即可自动浮现数感等价公式。
+                  放 2 个 1 单位方块与 1 根 2 单位长条，或拼合两片半单位三角，即可自动浮现等价关系（也可把“单位”换成“元”玩凑钱）。
                 </p>
               ) : (
                 <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5">
@@ -1451,9 +1457,9 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
             <div className="p-4 overflow-y-auto space-y-3.5">
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-3 rounded-xl bg-white border border-[#E6DFD3]">
-                  <div className="text-[11px] text-[#6B5B4E]">当前总当量</div>
+                  <div className="text-[11px] text-[#6B5B4E]">当前总单位数</div>
                   <div className="text-lg font-extrabold font-mono tabular-nums text-[#2D2118]">
-                    {totalU}u
+                    {totalU} 单位
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-white border border-[#E6DFD3]">
@@ -1466,7 +1472,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
 
               {insights.length === 0 ? (
                 <p className="text-xs text-[#7D6C5D] leading-relaxed">
-                  放 2 颗 1u 方块与 1 根 2u 长条，或拼合双三角柱，即可自动识别盘面数学关系。
+                  放 2 个 1 单位方块与 1 根 2 单位长条，或拼合两片半单位三角，即可自动识别盘面数学关系。
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1516,7 +1522,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
 
             <div className="p-5 space-y-4">
               <p className="text-xs text-[#6B5B4E] leading-relaxed">
-                系统将按 3cm = 1u 真实物理比例排版到纯净 A4 白纸上，保存后自动前往打印中心预览并打印。
+                系统将按 1 单位 = 3cm 真实物理比例排版到纯净 A4 白纸上，保存后自动前往打印中心预览并打印。
               </p>
 
               <div className="space-y-1.5">
@@ -1528,7 +1534,7 @@ export const WorkshopView: React.FC<WorkshopViewProps> = ({
                   type="text"
                   value={customCardTitle}
                   onChange={(e) => setCustomCardTitle(e.target.value)}
-                  placeholder={`例如：乐乐设计的原木小城堡 (${totalU}u)`}
+                  placeholder={`例如：乐乐设计的原木小城堡 (${totalU} 单位)`}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD5C5] bg-[#FAF8F5] text-sm text-[#2D2118] focus:outline-none focus:border-[#2F6B55]"
                 />
                 <div className="flex flex-wrap gap-1.5 pt-1">

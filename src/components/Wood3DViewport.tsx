@@ -9,6 +9,9 @@ import { getPieceHeightU, getPolyBounds, getTransformedPoly } from '../utils/geo
 interface Wood3DViewportProps {
   pieces: PlacedPiece[];
   cameraPreset?: { theta: number; phi: number; radius: number } | null;
+  targetPoly?: [number, number][];
+  hintLines?: [[number, number], [number, number]][];
+  showHint?: boolean;
 }
 
 function detectSoftwareGl(): boolean {
@@ -61,7 +64,13 @@ function createWoodTexture(woodKey: WoodKey, maxAnisotropy: number): THREE.Canva
   return tex;
 }
 
-export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPreset }) => {
+export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({
+  pieces,
+  cameraPreset,
+  targetPoly,
+  hintLines,
+  showHint = false,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
 
@@ -69,6 +78,7 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
+    targetGroup: THREE.Group;
     piecesGroup: THREE.Group;
     materials: Record<WoodKey, THREE.MeshStandardMaterial>;
     textures: THREE.CanvasTexture[];
@@ -198,6 +208,9 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
       staticGeoms.push(gridGeom);
       const gridLine = new THREE.LineSegments(gridGeom, gridMat);
       scene.add(gridLine);
+
+      const targetGroup = new THREE.Group();
+      scene.add(targetGroup);
 
       const piecesGroup = new THREE.Group();
       scene.add(piecesGroup);
@@ -330,6 +343,7 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
         scene,
         camera,
         renderer,
+        targetGroup,
         piecesGroup,
         materials,
         textures,
@@ -352,6 +366,12 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
         dom.removeEventListener('pointercancel', onPointerUp);
         dom.removeEventListener('wheel', onWheel);
 
+        while (targetGroup.children.length > 0) {
+          const child = targetGroup.children.pop() as THREE.Mesh;
+          if (child.geometry) child.geometry.dispose();
+          if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+          else if (child.material) child.material.dispose();
+        }
         while (piecesGroup.children.length > 0) {
           const child = piecesGroup.children.pop() as THREE.Mesh;
           if (child.geometry) child.geometry.dispose();
@@ -382,6 +402,112 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
     refs.updateCamera();
     refs.requestRender();
   }, [cameraPreset]);
+
+  // Rebuild 3D target polygon outline & optional hint lines on the wooden tray floor
+  useEffect(() => {
+    const refs = sceneRefs.current;
+    if (!refs) return;
+    const { targetGroup, requestRender } = refs;
+
+    while (targetGroup.children.length > 0) {
+      const child = targetGroup.children.pop() as THREE.Mesh;
+      if (child.geometry) child.geometry.dispose();
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else if (child.material) child.material.dispose();
+    }
+
+    if (targetPoly && targetPoly.length >= 3) {
+      let pts = targetPoly.map(([vx, vy]) => [vx - TRAY_W / 2, -(vy - TRAY_H / 2)]);
+      let signedArea = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x1, y1] = pts[i];
+        const [x2, y2] = pts[(i + 1) % pts.length];
+        signedArea += x1 * y2 - x2 * y1;
+      }
+      if (signedArea < 0) pts = pts.reverse();
+
+      const shape = new THREE.Shape();
+      pts.forEach(([px, py], idx) => {
+        if (idx === 0) shape.moveTo(px, py);
+        else shape.lineTo(px, py);
+      });
+      shape.closePath();
+
+      const fillGeom = new THREE.ShapeGeometry(shape);
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xe85334,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const fillMesh = new THREE.Mesh(fillGeom, fillMat);
+      fillMesh.rotation.x = -Math.PI / 2;
+      fillMesh.position.y = 0.025;
+      targetGroup.add(fillMesh);
+
+      // Bold coral border strips along every polygon edge
+      const borderMat = new THREE.MeshStandardMaterial({
+        color: 0xe85334,
+        roughness: 0.45,
+        metalness: 0.02,
+      });
+      for (let i = 0; i < targetPoly.length; i++) {
+        const [x1, y1] = targetPoly[i];
+        const [x2, y2] = targetPoly[(i + 1) % targetPoly.length];
+        const wx1 = x1 - TRAY_W / 2;
+        const wz1 = y1 - TRAY_H / 2;
+        const wx2 = x2 - TRAY_W / 2;
+        const wz2 = y2 - TRAY_H / 2;
+        const dx = wx2 - wx1;
+        const dz = wz2 - wz1;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.001) continue;
+        const edgeGeom = new THREE.BoxGeometry(len + 0.055, 0.018, 0.065);
+        const edgeMesh = new THREE.Mesh(edgeGeom, borderMat);
+        edgeMesh.position.set((wx1 + wx2) / 2, 0.032, (wz1 + wz2) / 2);
+        edgeMesh.rotation.y = -Math.atan2(dz, dx);
+        targetGroup.add(edgeMesh);
+      }
+
+      // Optional dashed hint divider lines when showHint is enabled
+      if (showHint && hintLines && hintLines.length > 0) {
+        const hintMat = new THREE.MeshBasicMaterial({
+          color: 0xd9482b,
+          transparent: true,
+          opacity: 0.78,
+        });
+        hintLines.forEach(([p1, p2]) => {
+          const wx1 = p1[0] - TRAY_W / 2;
+          const wz1 = p1[1] - TRAY_H / 2;
+          const wx2 = p2[0] - TRAY_W / 2;
+          const wz2 = p2[1] - TRAY_H / 2;
+          const dx = wx2 - wx1;
+          const dz = wz2 - wz1;
+          const len = Math.hypot(dx, dz);
+          if (len < 0.05) return;
+          const dashLen = 0.16;
+          const gapLen = 0.12;
+          const step = dashLen + gapLen;
+          const angle = -Math.atan2(dz, dx);
+          for (let d = 0.08; d < len - 0.04; d += step) {
+            const segLen = Math.min(dashLen, len - d);
+            const tMid = (d + segLen / 2) / len;
+            const dashGeom = new THREE.BoxGeometry(segLen, 0.012, 0.038);
+            const dashMesh = new THREE.Mesh(dashGeom, hintMat);
+            dashMesh.position.set(wx1 + dx * tMid, 0.035, wz1 + dz * tMid);
+            dashMesh.rotation.y = angle;
+            targetGroup.add(dashMesh);
+          }
+        });
+      }
+    }
+
+    requestRender();
+  }, [targetPoly, hintLines, showHint]);
 
   // Rebuild 3D wooden blocks whenever pieces mutate
   useEffect(() => {
@@ -509,7 +635,7 @@ export const Wood3DViewport: React.FC<Wood3DViewportProps> = ({ pieces, cameraPr
       </div>
       <div className="flex items-center justify-between px-1 mt-1.5 text-[11px] text-[#6B5B4E]">
         <span>单指拖拽旋转 · 滚轮缩放</span>
-        <span className="font-mono tabular-nums">1u = 3cm · 24×18cm</span>
+        <span className="font-mono tabular-nums">1 单位 = 3cm · 24×18cm</span>
       </div>
     </div>
   );

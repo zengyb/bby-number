@@ -216,7 +216,7 @@ export const KitShopDrawer: React.FC<KitShopDrawerProps> = ({
                 </div>
 
                 <p className="text-[11px] text-[#6B5B4E] leading-relaxed">
-                  全套严选欧洲榉木、北美硬枫、樱桃木与黑胡桃木，以天然木色区分比例，无油漆、无化学印墨，圆润手工倒角护手。
+                  全套严选天然松木原木，统一原木质感，无油漆、无化学印墨，圆润手工倒角护手。
                 </p>
               </div>
 
@@ -270,7 +270,7 @@ export const KitShopDrawer: React.FC<KitShopDrawerProps> = ({
             /* 2-Kit Comparison Matrix */
             <div className="space-y-4">
               <p className="text-xs text-[#6B5B4E]">
-                两款套装均基于同一套 3cm 标准模数体系（单块最长 3u = 9cm），所有线上免费关卡与 A4 1:1 打印底图均可无缝搭配。
+                两款套装均基于同一套 3cm 标准单位体系（单块最长 3 单位 = 9cm），所有线上免费关卡与 A4 1:1 打印底图均可无缝搭配。
               </p>
 
               <div className="bg-white rounded-2xl border border-[#E6DFD3] overflow-x-auto">

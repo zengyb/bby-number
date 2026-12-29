@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -22,12 +22,20 @@ import {
   getChallengePedagogy,
 } from '../data/curriculum';
 import { DOC_MODULE_NAMES, SHORT_MODULE_TO_DOC } from '../data/knowledgeGraph';
-import { KITS, PIECE_DEFS, UNIT_CM, UNIT_MM, getKitById } from '../data/kits';
+import {
+  KITS,
+  PIECE_DEFS,
+  UNIT_CM,
+  UNIT_MM,
+  getKitById,
+} from '../data/kits';
 import {
   ChallengeCard,
   CustomPrintCard,
   DocModuleId,
   KitId,
+  LabPlayMode,
+  MathModuleId,
   StageId,
   StructuredQuestion,
 } from '../types/moduwood';
@@ -36,6 +44,16 @@ import {
   ManipulativePrintMatSvg,
   getManipulativeMatInfo,
 } from './ManipulativePrintMat';
+import { UnitTipPopover } from './UnitTipPopover';
+
+export interface ReturnToLabContext {
+  stage: StageId;
+  module: MathModuleId;
+  playMode: LabPlayMode;
+  questionId?: string;
+  challengeId?: string;
+  title: string;
+}
 
 interface PrintCenterViewProps {
   activeKitId: KitId;
@@ -47,6 +65,8 @@ interface PrintCenterViewProps {
   onConsumePreselect: () => void;
   onConsumePreselectedQuestion: () => void;
   onDeleteCustomCard: (id: string) => void;
+  returnToLabContext?: ReturnToLabContext | null;
+  onReturnToLab?: () => void;
   shopEnabled?: boolean;
   onOpenShopDrawer: (focusKitId?: KitId) => void;
   onNotify: (text: string, tone?: 'dark' | 'success' | 'warn') => void;
@@ -167,7 +187,7 @@ function toPrintableCustom(card: CustomPrintCard): PrintableItem {
     desc: card.note,
     parentSetupGuide: `家长摆题：准备 ${card.pieces.length} 块实木积木，请孩子用实物严丝合缝盖满轮廓。`,
     parentPrompt: '试着用实木积木严丝合缝盖住轮廓，看看有没有不同的拼法？',
-    masteryTip: '能让孩子说出用了哪几种积木、总当量是多少，并尝试第二种拼法',
+    masteryTip: '能让孩子说出用了哪几种积木、总单位数是多少，并尝试第二种拼法',
     targetU: card.totalU,
     bounds: { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY },
     custom: card,
@@ -560,6 +580,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
   const [previewPageIdx, setPreviewPageIdx] = useState(0);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
+  const pageBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    const activeBtn = pageBtnRefs.current[previewPageIdx];
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [previewPageIdx]);
 
   // Consume external jump-to-print for geometric challenge or custom sandbox card
   useEffect(() => {
@@ -769,7 +797,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               六大模块 · 1:1 实物操作垫板打印中心
             </h1>
             <p className="text-xs sm:text-sm text-[#6B5B4E] mt-1">
-              覆盖全部 6 大数学模块与 4 个成长阶段，仅印出空白盘子、3×3cm 坐标格、规律槽位与 1:1 测量轨道，让孩子始终搭配真实 3cm 原木积木动手玩耍。
+              按阶段与模块挑选实物操作垫板，导出打印后搭配 3cm 实木积木即可动手玩耍。
             </p>
           </div>
 
@@ -794,8 +822,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column: Stage × Module Picker & Print Settings */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-[#E6DFD3] p-4 space-y-4">
+          {/* Left Column: Stage × Module Picker & Print Settings (Independent sticky scroll) */}
+          <div className="lg:col-span-5 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto bg-white rounded-2xl border border-[#E6DFD3] p-4 space-y-4">
             {/* Source Switcher + Selected Queue Trigger */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex p-1 rounded-xl bg-[#ECE5D9] overflow-x-auto max-w-full">
@@ -1090,7 +1118,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             {idx + 1}. {item.title}
                           </div>
                           <div className="text-[11px] text-[#6B5B4E] mt-0.5 font-mono tabular-nums">
-                            {item.ageTag} · {item.targetU}u · {(item.bounds.w * UNIT_CM).toFixed(0)}×
+                            {item.ageTag} · {item.targetU} 单位 · {(item.bounds.w * UNIT_CM).toFixed(0)}×
                             {(item.bounds.h * UNIT_CM).toFixed(0)}cm
                           </div>
                         </div>
@@ -1151,7 +1179,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             >
                               <div className="text-xs font-bold text-[#2D2118] truncate">{item.title}</div>
                               <div className="text-[11px] text-[#6B5B4E] mt-0.5 font-mono tabular-nums">
-                                {item.levelTag} · {item.targetU}u · {(item.bounds.w * UNIT_CM).toFixed(0)}×
+                                {item.levelTag} · {item.targetU} 单位 · {(item.bounds.w * UNIT_CM).toFixed(0)}×
                                 {(item.bounds.h * UNIT_CM).toFixed(0)}cm
                               </div>
                             </button>
@@ -1300,8 +1328,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Live Paginated Paper Preview */}
-          <div className="lg:col-span-7 bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] p-4 sm:p-6 flex flex-col items-center gap-4">
+          {/* Right Column: Live Paginated Paper Preview (Locked in view while scrolling left) */}
+          <div className="lg:col-span-7 lg:sticky lg:top-20 bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] p-4 sm:p-6 flex flex-col items-center gap-4">
             <div className="w-full flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-[#5E4E41]">
                 <span className="font-bold text-[#2D2118]">{paperLabel}成品预览</span>
@@ -1337,21 +1365,26 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             </div>
 
             {printSheets.length > 1 && (
-              <div className="w-full flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5">
-                {printSheets.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setPreviewPageIdx(idx)}
-                    className={`shrink-0 min-w-[30px] h-7 px-2 rounded-lg text-xs font-mono tabular-nums border transition-colors ${
-                      previewPageIdx === idx
-                        ? 'bg-[#E85334] text-white border-[#E85334] font-bold'
-                        : 'bg-white text-[#6B5B4E] border-[#E6DFD3] hover:text-[#2D2118]'
-                    }`}
-                  >
-                    {idx + 1}
-                  </button>
-                ))}
+              <div className="w-full overflow-x-auto pb-1">
+                <div className="flex items-center gap-1.5 w-max mx-auto px-1">
+                  {printSheets.map((_, idx) => (
+                    <button
+                      key={idx}
+                      ref={(el) => {
+                        pageBtnRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onClick={() => setPreviewPageIdx(idx)}
+                      className={`shrink-0 min-w-[30px] h-7 px-2 rounded-lg text-xs font-mono tabular-nums border transition-colors ${
+                        previewPageIdx === idx
+                          ? 'bg-[#E85334] text-white border-[#E85334] font-bold'
+                          : 'bg-white text-[#6B5B4E] border-[#E6DFD3] hover:text-[#2D2118]'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1474,7 +1507,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
                   {/* Minimal Single-Line Page Number Footer (matches exported PDF) */}
                   <div className="pt-1.5 mt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-2 shrink-0 text-[9px] text-[#8A7E72]">
-                    <span>抱抱羊·数感启蒙 · 1:1 实物操作垫板</span>
+                    <span>
+                      抱抱羊·数感启蒙 ·{' '}
+                      {paperMode === 'a4-compact' ? '紧凑省纸操作垫板' : '1:1 实物操作垫板'}
+                    </span>
                     <span className="font-mono tabular-nums">
                       第 {previewPageIdx + 1} / {printSheets.length} 页
                     </span>
@@ -1483,12 +1519,15 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               )}
             </div>
 
-            {/* 1:1 Print & Calibration Instructions Banner (kept on export screen instead of repeating on every printed page) */}
+            {/* Print & Calibration Instructions Banner (strictly consistent with selected paperMode) */}
             <div className="w-full max-w-[560px] rounded-xl bg-white border border-[#E6DFD3] px-3.5 py-2.5 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#2D2118]">
-                  1:1 实寸打印校验说明（每页纸面不再重复占高度印 3×3cm 框）
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[#2D2118]">
+                    {paperMode === 'a4-compact' ? '紧凑省纸打印说明' : '1:1 实寸打印校验说明'}
+                  </span>
+                  <UnitTipPopover align="left" />
+                </div>
                 {shopEnabled && (
                   <button
                     type="button"
@@ -1502,8 +1541,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               </div>
               <p className="text-[11px] text-[#6B5B4E] leading-relaxed">
                 {paperMode === 'a4-compact'
-                  ? '当前为紧凑省纸排版（每页最多 4 卡），直接打印后搭配 3cm 原木积木在桌面摆题即可。'
-                  : '1:1 实寸比例为 1u = 30mm（每格 3×3cm）。在浏览器打印/导出 PDF 窗口中，请务必选择「缩放：实际大小 / 100%」（取消“适合可打印区域”）；印出后把 1 块 1u 实体方块放进任意 3×3cm 格内，四边重合即精准。'}
+                  ? '当前为紧凑省纸排版（每页最多 4 张缩略垫板），适合快速预览或离线翻看题卡，非 1:1 实体尺寸；如需将 3cm 实木积木直接摆在纸面上，请切换左侧「1:1 实寸垫板」。'
+                  : '1:1 实寸比例为 1 单位 = 30mm（每格 3×3cm）。在浏览器打印或导出 PDF 窗口中，请选择「缩放：实际大小 / 100%」（取消“适合可打印区域”）；印出后把 1 块 1 单位方块放进任意 3×3cm 格内，四边重合即精准。'}
               </p>
             </div>
           </div>
@@ -1731,7 +1770,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               >
                 <span>
                   抱抱羊·数感启蒙 ·{' '}
-                  {paperMode === 'a4-compact' ? '紧凑省纸实物操作垫板' : '1:1 实寸实物操作垫板（1u = 30mm）'}
+                  {paperMode === 'a4-compact'
+                    ? '紧凑省纸操作垫板'
+                    : '1:1 实寸实物操作垫板（1 单位 = 30mm）'}
                 </span>
                 <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>
                   第 {pIdx + 1} / {printSheets.length} 页

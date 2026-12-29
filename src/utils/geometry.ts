@@ -277,8 +277,8 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (pairedTris > 0) {
     insights.push({
       tag: '几何互嵌',
-      eq: `${pairedTris * 2} × 三角柱 = ${pairedTris} × 1u 立方体`,
-      desc: '对角切开的两半拼合后，面积与体积完全守恒（3×3cm）。',
+      eq: `${pairedTris * 2} × 半单位三角 = ${pairedTris} × 1 单位方块`,
+      desc: '对角切开的两半拼合后，面积与体积完全相等（3×3cm）。',
     });
   }
 
@@ -293,8 +293,8 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (pairedWedges > 0) {
     insights.push({
       tag: '斜切复原',
-      eq: `${pairedWedges * 2} × 楔形 = ${pairedWedges} × 2u 长方体`,
-      desc: '每个 2u 斜切楔形体积正好等于 1 个 3cm 立方体（1u）。',
+      eq: `${pairedWedges * 2} × 1 单位斜切块 = ${pairedWedges} × 2 单位长条`,
+      desc: '每块 1 单位斜切块的大小正好等于 1 个 1 单位方块。',
     });
   }
 
@@ -309,7 +309,7 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (stackedTiles > 0) {
     insights.push({
       tag: '高度等分',
-      eq: `${stackedTiles * 2} × 薄片(1.5cm) = ${stackedTiles} × 立方体(3cm)`,
+      eq: `${stackedTiles * 2} × 半单位薄片(1.5cm) = ${stackedTiles} × 1 单位方块(3cm)`,
       desc: '切换至 3D 视图侧看，直观理解 1/2 + 1/2 = 1。',
     });
   }
@@ -317,7 +317,7 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (countBy('cube_1u') >= 2 && countBy('bar_2u') >= 1) {
     insights.push({
       tag: '长度守恒',
-      eq: '2 × 1u 立方体 = 1 × 2u 长方体',
+      eq: '2 × 1 单位方块 = 1 × 2 单位长条',
       desc: '并排长度都是 6cm，建立 1 + 1 = 2 倍数直觉。',
     });
   }
@@ -325,7 +325,7 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (countBy('bar_3u') >= 1 && (countBy('bar_2u') >= 1 || countBy('cube_1u') >= 3)) {
     insights.push({
       tag: '三格基准',
-      eq: '3u 长方体（9cm）= 2u + 1u = 3 × 1u',
+      eq: '3 单位长条（9cm）= 2 单位 + 1 单位 = 3 × 1 单位',
       desc: '实木最长 9cm 基准条，可拆分成 2+1 或 1+1+1。',
     });
   }
@@ -333,7 +333,7 @@ export function computeEquivalencyInsights(pieces: PlacedPiece[]): EquivalencyIn
   if (countBy('cyl_1u') >= 2 && countBy('cyl_2u') >= 1) {
     insights.push({
       tag: '圆柱倍长',
-      eq: '2 × 1u 圆柱（Ø3×3）= 1 × 2u 圆柱（Ø3×6）',
+      eq: '2 × 1 单位圆柱（Ø3×3）= 1 × 2 单位圆柱（Ø3×6）',
       desc: '两段 3cm 圆柱接力，长度刚好等于 1 根 6cm 长圆柱！',
     });
   } else if ((countBy('cyl_1u') >= 1 || countBy('cyl_2u') >= 1) && (countBy('cube_1u') >= 1 || countBy('bar_2u') >= 1)) {

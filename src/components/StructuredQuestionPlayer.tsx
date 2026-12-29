@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Box,
   Check,
   CheckCircle2,
   Eye,
@@ -18,13 +19,11 @@ import {
   Shuffle,
   SlidersHorizontal,
   Sparkles,
+  Tablet,
   Timer,
   Undo2,
 } from 'lucide-react';
-import {
-  DIFFICULTY_META,
-  MASTERY_STATUS_META,
-} from '../data/knowledgeGraph';
+import { MASTERY_STATUS_META } from '../data/knowledgeGraph';
 import { PIECE_DEFS } from '../data/kits';
 import {
   PieceType,
@@ -39,8 +38,11 @@ import {
   getQuestionVariationMeta,
   randomizeQuestionVariation,
 } from '../utils/questionVariations';
+import { isStackedLengthCompare } from '../utils/questionSanitizer';
+import { MeasuredObjectStageGraphic } from './MeasuredObjectSvg';
 import { ProportionalBlock, computeSharedUnitPx } from './ProportionalBlock';
 import { Tower3DVerifier } from './Tower3DVerifier';
+import { UnitTipPopover } from './UnitTipPopover';
 
 interface StructuredQuestionPlayerProps {
   question: StructuredQuestion;
@@ -48,6 +50,7 @@ interface StructuredQuestionPlayerProps {
   totalInPool: number;
   mastery?: QuestionMasteryRecord;
   soundEnabled: boolean;
+  autoVariationNonce?: number;
   onAttemptResult: (
     question: StructuredQuestion,
     isCorrect: boolean,
@@ -55,6 +58,7 @@ interface StructuredQuestionPlayerProps {
   ) => void;
   onNextQuestion: () => void;
   onPrintQuestion?: (question: StructuredQuestion) => void;
+  onOpenPadQuestion?: (question: StructuredQuestion) => void;
 }
 
 /* ==================== Reusable Crisp Wooden Visual Helpers ==================== */
@@ -175,7 +179,7 @@ const IsometricTowerSvg: React.FC<{ heights: number[][]; ask?: TowerViewKind }> 
         })}
       </g>
 
-      {/* Coral-Red Front Edge Anchor */}
+      {/* Coral-Red Front Edge Anchor (clean red line only, no noisy label) */}
       <polygon
         points={`${pFL.x},${pFL.y} ${pFR.x},${pFR.y} ${pFR.x},${pFR.y + 8} ${pFL.x},${pFL.y + 8}`}
         fill="#E85334"
@@ -183,16 +187,6 @@ const IsometricTowerSvg: React.FC<{ heights: number[][]; ask?: TowerViewKind }> 
         strokeWidth="1"
         strokeLinejoin="round"
       />
-      <text
-        x={frontMid.x - 10}
-        y={frontMid.y + 21}
-        textAnchor="middle"
-        fontSize="10"
-        fontWeight="800"
-        fill="#C43C20"
-      >
-        珊瑚红前缘
-      </text>
 
       <polygon
         points={`${pFR.x},${pFR.y} ${pBR.x},${pBR.y} ${pBR.x},${pBR.y + 6} ${pFR.x},${pFR.y + 8}`}
@@ -217,21 +211,10 @@ const IsometricTowerSvg: React.FC<{ heights: number[][]; ask?: TowerViewKind }> 
       })}
 
       {ask === 'topview' && (
-        <g>
-          <rect x={topCenter.x - 68} y="8" width="136" height="24" rx="12" fill="#FEF3F0" stroke="#E85334" strokeWidth="1.2" />
-          <text x={topCenter.x} y="24" textAnchor="middle" fontSize="11" fontWeight="700" fill="#C43C20">
-            🐦 小鸟从头顶俯视
+        <g transform={`translate(${topCenter.x}, ${Math.max(24, topCenter.y - 26)})`}>
+          <text x="0" y="6" textAnchor="middle" fontSize="24" aria-label="小鸟俯视">
+            🐦
           </text>
-          <line
-            x1={topCenter.x}
-            y1="35"
-            x2={topCenter.x}
-            y2={Math.max(54, topCenter.y - 6)}
-            stroke="#E85334"
-            strokeWidth="2.5"
-            strokeDasharray="4 3"
-            markerEnd="url(#sq-sight-arrow)"
-          />
         </g>
       )}
 
@@ -375,9 +358,11 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
   totalInPool,
   mastery,
   soundEnabled,
+  autoVariationNonce = 0,
   onAttemptResult,
   onNextQuestion,
   onPrintQuestion,
+  onOpenPadQuestion,
 }) => {
   const variationMeta = useMemo(() => getQuestionVariationMeta(baseQuestion), [baseQuestion]);
   const [variationPanelOpen, setVariationPanelOpen] = useState(false);
@@ -385,17 +370,38 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
     () => variationMeta.defaults,
   );
   const [isVaried, setIsVaried] = useState(false);
+  const [showInline3D, setShowInline3D] = useState(false);
 
-  // Sync variation defaults when switching to another question
+  // Sync variation defaults when switching questions; auto-vary when entering a new practice round
   useEffect(() => {
-    setVariationParams(variationMeta.defaults);
-    setIsVaried(false);
-  }, [baseQuestion.question_id, variationMeta.defaults]);
+    if (autoVariationNonce > 0 && variationMeta.supported) {
+      const nextParams = randomizeQuestionVariation(baseQuestion, variationMeta.defaults);
+      setVariationParams(nextParams);
+      setIsVaried(true);
+    } else {
+      setVariationParams(variationMeta.defaults);
+      setIsVaried(false);
+    }
+  }, [baseQuestion, baseQuestion.question_id, variationMeta.defaults, variationMeta.supported, autoVariationNonce]);
 
   const question = useMemo(
     () => (isVaried ? applyQuestionVariation(baseQuestion, variationParams) : baseQuestion),
     [baseQuestion, isVaried, variationParams],
   );
+
+  // Merge any extra stage note (e.g. compareNote) into hints so it ONLY reveals when user clicks "需要小提示"
+  const effectiveHints = useMemo(() => {
+    const base = [...question.hint_levels];
+    const st = question.initial_state || {};
+    const extraNote =
+      question.interaction.type === 'unit_measure' && st.compareNote
+        ? String(st.compareNote).trim()
+        : '';
+    if (extraNote && !base.some((h) => h.includes(extraNote))) {
+      return [extraNote, ...base];
+    }
+    return base;
+  }, [question]);
 
   const [status, setStatus] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [feedbackText, setFeedbackText] = useState<string>('');
@@ -442,6 +448,7 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
     setSelectedFilterIds([]);
     setSelectedOptionId(null);
     setMeasuredUnits(0);
+    setShowInline3D(false);
   };
 
   // Reset state cleanly whenever question or varied parameters change
@@ -491,12 +498,18 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
       setFeedbackText(customMsg || question.feedback.invalid);
       playWoodSound('remove', soundEnabled);
     }
+    if (
+      question.interaction.type === 'tower_views' ||
+      question.interaction.type === 'tower_count'
+    ) {
+      setShowInline3D(true);
+    }
     onAttemptResult(baseQuestion, ok, usedHint);
   };
 
   const handleRevealNextHint = () => {
-    if (revealedHints >= question.hint_levels.length) return;
-    setRevealedHints((v) => Math.min(question.hint_levels.length, v + 1));
+    if (revealedHints >= effectiveHints.length) return;
+    setRevealedHints((v) => Math.min(effectiveHints.length, v + 1));
     playWoodSound('rotate', soundEnabled);
   };
 
@@ -506,7 +519,6 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
   };
 
   const masteryMeta = MASTERY_STATUS_META[mastery?.status || 'not_started'];
-  const diffMeta = DIFFICULTY_META[question.difficulty];
 
   const towerOptions = useMemo(() => {
     if (question.interaction.type !== 'tower_views') return [];
@@ -522,16 +534,34 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
     const st = question.initial_state || {};
     const type = question.interaction.type;
 
-    /* ---------------- 1. 等比例双盘比大小 (Screenshot 2 Child-Friendly Upgrade) ---------------- */
+    /* ---------------- 1. 等比例双盘比大小 / 上下长龙比长短 ---------------- */
     if (type === 'scale_compare') {
       const leftPieces = (st.leftPieces as PieceType[]) || ['cube_1u'];
       const rightPieces = (st.rightPieces as PieceType[]) || ['cube_1u', 'cube_1u'];
       const allowFlash = Boolean(st.allowFlash);
-      const sharedUnitPx = Math.min(
-        computeSharedUnitPx(leftPieces, { maxWidthPx: 250, defaultUnitPx: 44 }),
-        computeSharedUnitPx(rightPieces, { maxWidthPx: 250, defaultUnitPx: 44 }),
-      );
+      const stacked = isStackedLengthCompare(question);
+      const sharedUnitPx = stacked
+        ? Math.min(
+            computeSharedUnitPx(leftPieces, { maxWidthPx: 420, defaultUnitPx: 54 }),
+            computeSharedUnitPx(rightPieces, { maxWidthPx: 420, defaultUnitPx: 54 }),
+          )
+        : Math.min(
+            computeSharedUnitPx(leftPieces, { maxWidthPx: 250, defaultUnitPx: 44 }),
+            computeSharedUnitPx(rightPieces, { maxWidthPx: 250, defaultUnitPx: 44 }),
+          );
       const expected = String(question.success_rule.answer || 'equal');
+
+      const choiceButtons = stacked
+        ? [
+            { id: 'left', label: '上排更长', sub: '上面这排更长' },
+            { id: 'equal', label: '一样长', sub: '上下两排等长' },
+            { id: 'right', label: '下排更长', sub: '下面这排更长' },
+          ]
+        : [
+            { id: 'left', label: '左边更大', sub: '左边更多' },
+            { id: 'equal', label: '一样大', sub: '两边相等' },
+            { id: 'right', label: '右边更大', sub: '右边更多' },
+          ];
 
       return (
         <div className="space-y-5">
@@ -552,51 +582,126 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 max-w-3xl mx-auto">
-            <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 min-h-[152px] flex flex-col items-center justify-between gap-3">
-              <span className="text-xs font-bold text-[#6B5B4E]">左边盘子</span>
-              {flashHidden && status === 'idle' ? (
-                <div className="flex flex-col items-center gap-1 text-[#8A7968] py-4">
-                  <EyeOff className="w-6 h-6" />
-                  <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-end justify-center gap-3 py-2">
-                  {leftPieces.map((pt, i) => (
-                    <ProportionalBlock key={`l-${i}`} type={pt} unitPx={sharedUnitPx} />
-                  ))}
-                </div>
-              )}
-              <span className="text-[11px] text-[#8A7968]">真实比例展示</span>
-            </div>
+          {stacked ? (
+            <div className="max-w-2xl mx-auto rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 sm:p-6">
+              <div className="flex items-center justify-between text-xs text-[#7D6C5D] mb-4">
+                <span className="font-bold text-[#5E4E41]">左端起跑线对齐 · 首尾相接比长短</span>
+                {status === 'correct' && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#EDF5F1] text-[#235341] font-bold">
+                    {expected === 'left'
+                      ? '上排 > 下排'
+                      : expected === 'right'
+                      ? '下排 > 上排'
+                      : '上排 = 下排'}
+                  </span>
+                )}
+              </div>
 
-            <div className="mx-auto w-11 h-11 rounded-2xl bg-white border border-[#E6DFD3] flex items-center justify-center text-base font-extrabold text-[#6B5B4E]">
-              {status === 'correct'
-                ? expected === 'left'
-                  ? '>'
-                  : expected === 'right'
-                  ? '<'
-                  : '='
-                : '?'}
-            </div>
+              <div className="overflow-x-auto pb-1">
+                <div className="inline-flex flex-col gap-5 min-w-full">
+                  <div className="relative pl-12">
+                    <span className="absolute left-0 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B5B4E]">
+                      上排
+                    </span>
+                    <div className="border-l-[3px] border-[#2D2118] py-2 min-h-[68px] flex items-center">
+                      {flashHidden && status === 'idle' ? (
+                        <div className="flex items-center gap-2 text-[#8A7968] pl-3">
+                          <EyeOff className="w-5 h-5" />
+                          <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-end gap-0">
+                          {leftPieces.map((pt, i) => (
+                            <ProportionalBlock
+                              key={`t-${i}`}
+                              type={pt}
+                              unitPx={sharedUnitPx}
+                              flush
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-            <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 min-h-[152px] flex flex-col items-center justify-between gap-3">
-              <span className="text-xs font-bold text-[#6B5B4E]">右边盘子</span>
-              {flashHidden && status === 'idle' ? (
-                <div className="flex flex-col items-center gap-1 text-[#8A7968] py-4">
-                  <EyeOff className="w-6 h-6" />
-                  <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
+                  <div className="relative pl-12">
+                    <span className="absolute left-0 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B5B4E]">
+                      下排
+                    </span>
+                    <div className="border-l-[3px] border-[#2D2118] py-2 min-h-[68px] flex items-center">
+                      {flashHidden && status === 'idle' ? (
+                        <div className="flex items-center gap-2 text-[#8A7968] pl-3">
+                          <EyeOff className="w-5 h-5" />
+                          <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-end gap-0">
+                          {rightPieces.map((pt, i) => (
+                            <ProportionalBlock
+                              key={`b-${i}`}
+                              type={pt}
+                              unitPx={sharedUnitPx}
+                              flush
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              ) : (
-                <div className="flex flex-wrap items-end justify-center gap-3 py-2">
-                  {rightPieces.map((pt, i) => (
-                    <ProportionalBlock key={`r-${i}`} type={pt} unitPx={sharedUnitPx} />
-                  ))}
-                </div>
-              )}
-              <span className="text-[11px] text-[#8A7968]">真实比例展示</span>
+              </div>
+
+              <div className="mt-2 pl-12 text-[11px] font-semibold text-[#C43C20]">
+                ▲ 起跑对齐线
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 max-w-3xl mx-auto">
+              <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 min-h-[152px] flex flex-col items-center justify-between gap-3">
+                <span className="text-xs font-bold text-[#6B5B4E]">左边盘子</span>
+                {flashHidden && status === 'idle' ? (
+                  <div className="flex flex-col items-center gap-1 text-[#8A7968] py-4">
+                    <EyeOff className="w-6 h-6" />
+                    <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-end justify-center gap-3 py-2">
+                    {leftPieces.map((pt, i) => (
+                      <ProportionalBlock key={`l-${i}`} type={pt} unitPx={sharedUnitPx} />
+                    ))}
+                  </div>
+                )}
+                <span className="text-[11px] text-[#8A7968]">真实比例展示</span>
+              </div>
+
+              <div className="mx-auto w-11 h-11 rounded-2xl bg-white border border-[#E6DFD3] flex items-center justify-center text-base font-extrabold text-[#6B5B4E]">
+                {status === 'correct'
+                  ? expected === 'left'
+                    ? '>'
+                    : expected === 'right'
+                    ? '<'
+                    : '='
+                  : '?'}
+              </div>
+
+              <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 min-h-[152px] flex flex-col items-center justify-between gap-3">
+                <span className="text-xs font-bold text-[#6B5B4E]">右边盘子</span>
+                {flashHidden && status === 'idle' ? (
+                  <div className="flex flex-col items-center gap-1 text-[#8A7968] py-4">
+                    <EyeOff className="w-6 h-6" />
+                    <span className="text-xs">3 秒到啦，凭刚才印象选吧</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-end justify-center gap-3 py-2">
+                    {rightPieces.map((pt, i) => (
+                      <ProportionalBlock key={`r-${i}`} type={pt} unitPx={sharedUnitPx} />
+                    ))}
+                  </div>
+                )}
+                <span className="text-[11px] text-[#8A7968]">真实比例展示</span>
+              </div>
+            </div>
+          )}
 
           {flashHidden && status === 'idle' && (
             <div className="flex justify-center">
@@ -612,11 +717,7 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
           )}
 
           <div className="grid grid-cols-3 gap-3 max-w-lg mx-auto">
-            {[
-              { id: 'left', label: '左边更大', sub: '左边更多' },
-              { id: 'equal', label: '一样大', sub: '两边相等' },
-              { id: 'right', label: '右边更大', sub: '右边更多' },
-            ].map((btn) => {
+            {choiceButtons.map((btn) => {
               const active = selectedOptionId === btn.id;
               return (
                 <button
@@ -1300,16 +1401,11 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
         label: '参照物',
         emoji: '📦',
       };
-      const perspectiveNote = String(st.perspectiveNote || '参照视角：以你面对屏幕的方向为准');
       const targetRow = Number(question.success_rule.row ?? 0);
       const targetCol = Number(question.success_rule.col ?? 1);
 
       return (
         <div className="space-y-4 max-w-md mx-auto">
-          <div className="text-center text-xs font-medium text-[#2F6B55] bg-[#EDF5F1] rounded-xl px-3 py-2">
-            {perspectiveNote}
-          </div>
-
           <div
             className="grid gap-2.5 p-4 rounded-2xl bg-[#F4EDE1] border border-[#DFD2BE]"
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
@@ -1363,7 +1459,6 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
       const cols = Number(st.cols ?? 4);
       const goal = (st.goal as { r: number; c: number }) || { r: 0, c: 3 };
       const obstacles = (st.obstacles as Array<{ r: number; c: number }>) || [];
-      const perspectiveNote = String(st.perspectiveNote || '按屏幕方向点击箭头移动小羊');
 
       const tryMove = (dr: number, dc: number) => {
         if (status === 'correct') return;
@@ -1399,10 +1494,6 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
 
       return (
         <div className="space-y-4 max-w-lg mx-auto">
-          <div className="text-center text-xs font-medium text-[#2F6B55] bg-[#EDF5F1] rounded-xl px-3 py-2">
-            {perspectiveNote}
-          </div>
-
           <div
             className="grid gap-2 p-3.5 rounded-2xl bg-[#F4EDE1] border border-[#DFD2BE]"
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
@@ -1505,9 +1596,27 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
 
       return (
         <div className="space-y-5 max-w-2xl mx-auto">
-          <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-4">
-            <IsometricTowerSvg heights={heights} ask={ask} />
-          </div>
+          {status !== 'idle' && showInline3D ? (
+            <Tower3DVerifier
+              heights={heights}
+              targetView={ask}
+              onClose={() => setShowInline3D(false)}
+            />
+          ) : (
+            <div className="relative rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-4">
+              {status !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={() => setShowInline3D(true)}
+                  className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-white hover:bg-[#FAF8F5] border border-[#DFD5C5] text-[11px] font-bold text-[#2D2118] inline-flex items-center gap-1 shadow-xs"
+                >
+                  <Box className="w-3 h-3 text-[#E85334]" />
+                  3D 立体旋转
+                </button>
+              )}
+              <IsometricTowerSvg heights={heights} ask={ask} />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {towerOptions.map((opt, idx) => {
@@ -1546,7 +1655,7 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
                               key={`${ri}-${ci}`}
                               className={`w-[22px] h-[22px] rounded-sm border ${
                                 filled
-                                  ? 'bg-[#E7CBA1] border-[#AE804D]'
+                                  ? 'bg-[#ECD2A4] border-[#B58D59]'
                                   : 'bg-white/70 border-dashed border-[#D8CBB8]'
                               }`}
                             />
@@ -1565,7 +1674,7 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
                             Array.from({ length: h }).map((_, zi) => (
                               <div
                                 key={zi}
-                                className="w-5 h-5 rounded-sm bg-[#E7CBA1] border border-[#AE804D]"
+                                className="w-5 h-5 rounded-sm bg-[#ECD2A4] border border-[#B58D59]"
                               />
                             ))
                           )}
@@ -1577,10 +1686,6 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
               );
             })}
           </div>
-
-          {status !== 'idle' && (
-            <Tower3DVerifier heights={heights} targetView={ask} />
-          )}
         </div>
       );
     }
@@ -1596,9 +1701,27 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
 
       return (
         <div className="space-y-5 max-w-xl mx-auto">
-          <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-4">
-            <IsometricTowerSvg heights={heights} />
-          </div>
+          {status !== 'idle' && showInline3D ? (
+            <Tower3DVerifier
+              heights={heights}
+              targetView="frontview"
+              onClose={() => setShowInline3D(false)}
+            />
+          ) : (
+            <div className="relative rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-4">
+              {status !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={() => setShowInline3D(true)}
+                  className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-white hover:bg-[#FAF8F5] border border-[#DFD5C5] text-[11px] font-bold text-[#2D2118] inline-flex items-center gap-1 shadow-xs"
+                >
+                  <Box className="w-3 h-3 text-[#E85334]" />
+                  3D 立体旋转
+                </button>
+              )}
+              <IsometricTowerSvg heights={heights} />
+            </div>
+          )}
 
           <div className="grid grid-cols-4 gap-3">
             {choices.map((n) => {
@@ -1624,8 +1747,6 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
               );
             })}
           </div>
-
-          {status !== 'idle' && <Tower3DVerifier heights={heights} targetView="frontview" />}
         </div>
       );
     }
@@ -1695,53 +1816,70 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
     /* ---------------- 13. 单位积木量一量 (unit_measure) ---------------- */
     if (type === 'unit_measure') {
       const objectName = String(st.objectName || '小汽车');
-      const objectEmoji = String(st.objectEmoji || '🚗');
       const targetLengthU = Number(st.targetLengthU ?? 4);
       const unitPiece = (st.unitPiece as PieceType) || 'cube_1u';
       const unitLengthU = Number(st.unitLengthU ?? 1);
       const maxUnits = Number(st.maxUnits ?? 6);
-      const compareNote = st.compareNote ? String(st.compareNote) : '';
       const expectedUnits = Number(question.success_rule.answer ?? Math.round(targetLengthU / unitLengthU));
-      const unitPx = Math.min(48, Math.floor(280 / Math.max(4, targetLengthU)));
+      const unitPx = Math.min(54, Math.floor(330 / Math.max(4, targetLengthU)));
       const targetWidthPx = targetLengthU * unitPx;
+      const trackMinW = Math.max(targetWidthPx, maxUnits * unitLengthU * unitPx) + 16;
 
       return (
         <div className="space-y-5 max-w-2xl mx-auto">
-          {compareNote && (
-            <div className="text-center text-xs text-[#2F6B55] bg-[#EDF5F1] rounded-xl px-3 py-2 font-medium">
-              {compareNote}
-            </div>
-          )}
+          <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] px-5 py-5 overflow-x-auto">
+            <div className="w-max mx-auto pl-3 pr-4">
+              <div className="text-xs font-bold text-[#5E4E41] mb-2">{objectName}</div>
 
-          <div className="rounded-2xl bg-[#FAF6EE] border border-[#E6DCCE] p-5 overflow-x-auto">
-            <div className="min-w-[300px] pl-4 space-y-4">
-              {/* Target Object Row */}
-              <div className="relative flex items-center">
-                <div className="w-0.5 h-16 bg-[#2D2118] shrink-0" />
+              {/* Unified Exact-Pixel Measurement Track: continuous left 0-line & exact right dashed finish line */}
+              <div className="relative" style={{ minWidth: `${trackMinW}px` }}>
+                {/* Left 0-origin continuous vertical baseline */}
                 <div
-                  style={{ width: `${targetWidthPx}px` }}
-                  className="h-14 bg-white border border-[#DFD2BE] rounded-r-xl flex items-center justify-center gap-2 shrink-0 relative"
-                >
-                  <span className="text-2xl">{objectEmoji}</span>
-                  <span className="text-xs font-bold text-[#2D2118]">{objectName}</span>
-                  <div className="absolute -right-0.5 -bottom-16 w-0.5 h-32 border-r-2 border-dashed border-[#E85334]" />
-                </div>
-              </div>
+                  className="absolute left-0 top-0 bottom-0 w-[2.5px] bg-[#2D2118] rounded-full z-10 pointer-events-none"
+                  aria-hidden="true"
+                />
 
-              {/* Placed Measuring Blocks Row */}
-              <div className="flex items-center min-h-[54px]">
-                <div className="w-0.5 h-12 bg-[#2D2118] shrink-0" />
-                <div className="flex items-center">
-                  {Array.from({ length: measuredUnits }).map((_, i) => (
-                    <div key={i} className="shrink-0">
-                      <ProportionalBlock type={unitPiece} unitPx={unitPx} showUnitSeam={false} />
+                {/* Right exact target finish dashed line at left === targetWidthPx */}
+                <div
+                  style={{ left: `${targetWidthPx}px` }}
+                  className="absolute top-0 bottom-0 w-0 border-l-2 border-dashed border-[#E85334] z-10 pointer-events-none"
+                  aria-hidden="true"
+                />
+
+                <div className="space-y-4">
+                  {/* Row 1: Exact-width Vector Object Graphic flush with left baseline */}
+                  <div className="flex items-end pt-1">
+                    <MeasuredObjectStageGraphic
+                      objectName={objectName}
+                      targetLengthU={targetLengthU}
+                      widthPx={targetWidthPx}
+                    />
+                  </div>
+
+                  {/* Row 2: Edge-to-edge Flush Measuring Blocks (zero horizontal padding, exact pixel match) */}
+                  <div className="relative flex items-center" style={{ minHeight: `${unitPx + 8}px` }}>
+                    {/* Subtle empty guide rail spanning exact targetWidthPx */}
+                    <div
+                      style={{ width: `${targetWidthPx}px`, height: `${unitPx}px` }}
+                      className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-md border border-dashed border-[#C9B398] bg-white/55 pointer-events-none"
+                    />
+                    <div className="relative z-[1] flex items-center gap-0">
+                      {Array.from({ length: measuredUnits }).map((_, i) => (
+                        <ProportionalBlock
+                          key={i}
+                          type={unitPiece}
+                          unitPx={unitPx}
+                          showUnitSeam={false}
+                          flush
+                        />
+                      ))}
+                      {measuredUnits === 0 && (
+                        <span className="ml-3 text-xs text-[#9C8B7A] whitespace-nowrap">
+                          点击下方按钮放入 {PIECE_DEFS[unitPiece].shortName}
+                        </span>
+                      )}
                     </div>
-                  ))}
-                  {measuredUnits === 0 && (
-                    <span className="ml-3 text-xs text-[#9C8B7A]">
-                      点下方按钮，用 {PIECE_DEFS[unitPiece].shortName} 贴着量一量
-                    </span>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1980,116 +2118,200 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
           </div>
         )}
 
-        <div
-          className={`grid gap-3 ${
-            options.length >= 4
-              ? 'grid-cols-2 sm:grid-cols-4'
-              : options.length === 2
-              ? 'grid-cols-1 sm:grid-cols-2'
-              : 'grid-cols-1 sm:grid-cols-3'
-          }`}
-        >
-          {options.map((opt) => {
-            const active = selectedOptionId === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setSelectedOptionId(opt.id);
-                  markResult(opt.id === expected);
-                }}
-                className={`p-4 rounded-2xl border-2 text-left flex flex-col items-center justify-between gap-3 transition-all ${
-                  active && status === 'correct'
-                    ? 'bg-[#EDF5F1] border-[#2F6B55]'
-                    : active && status === 'wrong'
-                    ? 'bg-[#FEF3F0] border-[#E85334]'
-                    : 'bg-white border-[#E5DAC8] hover:border-[#2D2118]'
-                }`}
-              >
-                {/* Visual preview per option */}
-                {opt.pieceType && (
-                  <div className="py-2 flex items-center justify-center">
-                    <ProportionalBlock type={opt.pieceType} unitPx={30} showUnitSeam={false} />
-                  </div>
-                )}
+        {visualKind === 'distance_houses' ? (
+          <div className="space-y-2.5">
+            <div className="text-[11px] text-[#6B5B4E] text-center">
+              三条积木小路左端齐头出发，点击离抱抱羊最近的那座小房子
+            </div>
+            <div className="space-y-2.5">
+              {options.map((opt) => {
+                const active = selectedOptionId === opt.id;
+                const steps = Math.max(1, opt.distanceSteps || 1);
+                const roofColor = opt.color || '#E85334';
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedOptionId(opt.id);
+                      markResult(opt.id === expected);
+                    }}
+                    className={`w-full px-3.5 py-3 rounded-2xl border-2 text-left flex items-center justify-between gap-3 transition-all ${
+                      active && status === 'correct'
+                        ? 'bg-[#EDF5F1] border-[#2F6B55]'
+                        : active && status === 'wrong'
+                        ? 'bg-[#FEF3F0] border-[#E85334]'
+                        : 'bg-white border-[#E5DAC8] hover:border-[#2D2118]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 overflow-x-auto py-0.5">
+                      {/* Aligned Start Sheep */}
+                      <div className="w-9 h-9 rounded-xl bg-[#FAF6EE] border border-[#E6DCCE] flex items-center justify-center text-xl shrink-0">
+                        🐑
+                      </div>
+                      {/* Wooden Block Path (identical 1-unit cubes laid tightly end-to-end) */}
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {Array.from({ length: steps }).map((_, idx) => (
+                          <div
+                            key={idx}
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-[#E6C491] border-[1.5px] border-[#AE804D] shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] flex items-center justify-center"
+                          >
+                            <div className="w-3.5 h-0.5 rounded-full bg-[#CFA269]/70" />
+                          </div>
+                        ))}
+                      </div>
+                      {/* Colored-Roof House SVG right at the end of the path */}
+                      <svg
+                        width="38"
+                        height="36"
+                        viewBox="0 0 38 36"
+                        className="shrink-0"
+                        aria-label={opt.label}
+                      >
+                        <polygon
+                          points="3,16 19,3 35,16"
+                          fill={roofColor}
+                          stroke="#2D2118"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                        <rect
+                          x="7"
+                          y="16"
+                          width="24"
+                          height="17"
+                          rx="2"
+                          fill="#FFFDF9"
+                          stroke="#2D2118"
+                          strokeWidth="1.5"
+                        />
+                        <rect
+                          x="15.5"
+                          y="22"
+                          width="7"
+                          height="11"
+                          rx="1.5"
+                          fill={roofColor}
+                          fillOpacity="0.28"
+                          stroke="#2D2118"
+                          strokeWidth="1.2"
+                        />
+                      </svg>
+                    </div>
 
-                {opt.pieces && opt.pieces.length > 0 && (
-                  <div className="py-2 flex items-center justify-center gap-1 flex-wrap">
-                    {opt.pieces.map((p, i) => (
-                      <ProportionalBlock key={i} type={p} unitPx={22} showUnitSeam={false} />
-                    ))}
-                  </div>
-                )}
-
-                {typeof opt.distanceSteps === 'number' && (
-                  <div className="w-full py-2 flex items-center gap-1.5">
-                    <span className="text-lg">🐑</span>
-                    <div
-                      className="h-1.5 rounded-full"
-                      style={{
-                        width: `${opt.distanceSteps * 14}%`,
-                        backgroundColor: opt.color || '#E85334',
-                      }}
-                    />
-                    <span className="text-lg">🏠</span>
-                  </div>
-                )}
-
-                {opt.desc && (
-                  <div className="py-2 flex flex-col items-center gap-1">
-                    {opt.desc === 'round_bottom' && (
-                      <>
-                        <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
-                        <ProportionalBlock type="cyl_1u" unitPx={24} showUnitSeam={false} />
-                      </>
-                    )}
-                    {opt.desc === 'wide_bottom' && (
-                      <>
-                        <ProportionalBlock type="cube_1u" unitPx={24} showUnitSeam={false} />
-                        <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
-                      </>
-                    )}
-                    {opt.desc === 'pointy_bottom' && (
-                      <>
-                        <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
-                        <div className="rotate-180">
-                          <ProportionalBlock type="tri_half" unitPx={24} showUnitSeam={false} />
+                    <div className="text-right shrink-0 pl-2 border-l border-[#F1EBE1]">
+                      <div className="text-xs sm:text-sm font-extrabold text-[#2D2118] whitespace-nowrap">
+                        {opt.label}
+                      </div>
+                      {opt.sub && (
+                        <div className="text-[11px] text-[#6B5B4E] whitespace-nowrap mt-0.5">
+                          {opt.sub}
                         </div>
-                      </>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`grid gap-3 ${
+              options.length >= 4
+                ? 'grid-cols-2 sm:grid-cols-4'
+                : options.length === 2
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : 'grid-cols-1 sm:grid-cols-3'
+            }`}
+          >
+            {options.map((opt) => {
+              const active = selectedOptionId === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedOptionId(opt.id);
+                    markResult(opt.id === expected);
+                  }}
+                  className={`p-4 rounded-2xl border-2 text-left flex flex-col items-center justify-between gap-3 transition-all ${
+                    active && status === 'correct'
+                      ? 'bg-[#EDF5F1] border-[#2F6B55]'
+                      : active && status === 'wrong'
+                      ? 'bg-[#FEF3F0] border-[#E85334]'
+                      : 'bg-white border-[#E5DAC8] hover:border-[#2D2118]'
+                  }`}
+                >
+                  {/* Visual preview per option */}
+                  {opt.pieceType && (
+                    <div className="py-2 flex items-center justify-center">
+                      <ProportionalBlock type={opt.pieceType} unitPx={30} showUnitSeam={false} />
+                    </div>
+                  )}
 
-                {opt.hasRoof && (
-                  <div className="py-2 flex flex-col items-center gap-1">
-                    <ProportionalBlock
-                      type={opt.hasRoof === 'tri' ? 'tri_half' : 'bar_2u'}
-                      unitPx={24}
-                      showUnitSeam={false}
-                    />
-                    <ProportionalBlock
-                      type={
-                        opt.bottom === 'cyl'
-                          ? 'cyl_1u'
-                          : opt.bottom === 'cube'
-                          ? 'cube_1u'
-                          : 'bar_2u'
-                      }
-                      unitPx={24}
-                      showUnitSeam={false}
-                    />
-                  </div>
-                )}
+                  {opt.pieces && opt.pieces.length > 0 && (
+                    <div className="py-2 flex items-center justify-center gap-1 flex-wrap">
+                      {opt.pieces.map((p, i) => (
+                        <ProportionalBlock key={i} type={p} unitPx={22} showUnitSeam={false} />
+                      ))}
+                    </div>
+                  )}
 
-                <div className="text-center space-y-0.5">
-                  <div className="text-sm font-extrabold text-[#2D2118]">{opt.label}</div>
-                  {opt.sub && <div className="text-[11px] text-[#6B5B4E]">{opt.sub}</div>}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  {opt.desc && (
+                    <div className="py-2 flex flex-col items-center gap-1">
+                      {opt.desc === 'round_bottom' && (
+                        <>
+                          <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
+                          <ProportionalBlock type="cyl_1u" unitPx={24} showUnitSeam={false} />
+                        </>
+                      )}
+                      {opt.desc === 'wide_bottom' && (
+                        <>
+                          <ProportionalBlock type="cube_1u" unitPx={24} showUnitSeam={false} />
+                          <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
+                        </>
+                      )}
+                      {opt.desc === 'pointy_bottom' && (
+                        <>
+                          <ProportionalBlock type="bar_2u" unitPx={24} showUnitSeam={false} />
+                          <div className="rotate-180">
+                            <ProportionalBlock type="tri_half" unitPx={24} showUnitSeam={false} />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {opt.hasRoof && (
+                    <div className="py-2 flex flex-col items-center gap-1">
+                      <ProportionalBlock
+                        type={opt.hasRoof === 'tri' ? 'tri_half' : 'bar_2u'}
+                        unitPx={24}
+                        showUnitSeam={false}
+                      />
+                      <ProportionalBlock
+                        type={
+                          opt.bottom === 'cyl'
+                            ? 'cyl_1u'
+                            : opt.bottom === 'cube'
+                            ? 'cube_1u'
+                            : 'bar_2u'
+                        }
+                        unitPx={24}
+                        showUnitSeam={false}
+                      />
+                    </div>
+                  )}
+
+                  <div className="text-center space-y-0.5">
+                    <div className="text-sm font-extrabold text-[#2D2118]">{opt.label}</div>
+                    {opt.sub && <div className="text-[11px] text-[#6B5B4E]">{opt.sub}</div>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   };
@@ -2097,19 +2319,16 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
   return (
     <div className="p-4 sm:p-6 space-y-6">
       {/* ==================== ZONE 1: 题目展示区 ==================== */}
-      <div className="text-center max-w-2xl mx-auto space-y-2">
+      <div className="text-center max-w-2xl mx-auto space-y-1.5">
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#6B5B4E]">
           <span className="font-semibold text-[#E85334]">{question.knowledge_name}</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono">{question.knowledge_id}</span>
-          <span aria-hidden="true">·</span>
-          <span>{diffMeta.label}</span>
           <span aria-hidden="true">·</span>
           <span className={`font-semibold ${masteryMeta.colorClass}`}>{masteryMeta.label}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">
             第 {questionIndex + 1}/{totalInPool} 题
           </span>
+          <UnitTipPopover align="center" />
         </div>
 
         <p className="text-xs sm:text-sm text-[#6B5B4E]">{question.story}</p>
@@ -2166,16 +2385,16 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={revealedHints >= question.hint_levels.length}
+              disabled={revealedHints >= effectiveHints.length}
               onClick={handleRevealNextHint}
               className="px-3.5 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#EFE9DF] disabled:opacity-45 border border-[#E6DFD3] text-xs font-semibold text-[#5E4E41] inline-flex items-center gap-1.5"
             >
               <Lightbulb className="w-3.5 h-3.5 text-[#D97706]" />
               {revealedHints === 0
                 ? '需要小提示（第 1 级）'
-                : revealedHints < question.hint_levels.length
+                : revealedHints < effectiveHints.length
                 ? `展开第 ${revealedHints + 1} 级提示`
-                : '已展开全部 3 级提示'}
+                : '已展开全部提示'}
             </button>
 
             <button
@@ -2214,16 +2433,28 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
             )}
           </div>
 
-          {onPrintQuestion && (
-            <button
-              type="button"
-              onClick={() => onPrintQuestion(question)}
-              className="px-3.5 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#EFE9DF] border border-[#E2D8C8] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#E85334]" />
-              打印实物垫板
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenPadQuestion && (
+              <button
+                type="button"
+                onClick={() => onOpenPadQuestion(question)}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E2D8C8] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1.5"
+              >
+                <Tablet className="w-3.5 h-3.5 text-[#2F6B55]" />
+                Pad 1:1 垫板
+              </button>
+            )}
+            {onPrintQuestion && (
+              <button
+                type="button"
+                onClick={() => onPrintQuestion(question)}
+                className="px-3.5 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#EFE9DF] border border-[#E2D8C8] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#E85334]" />
+                打印实物垫板
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Collapsible Parent Same-Stage Parameter Variation Bar */}
@@ -2355,7 +2586,7 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
 
         {revealedHints > 0 && (
           <div className="rounded-2xl bg-[#FFFBF2] border border-[#EFE0BC] p-3.5 space-y-2 text-xs text-[#6B4E1B]">
-            {question.hint_levels.slice(0, revealedHints).map((hint, idx) => (
+            {effectiveHints.slice(0, revealedHints).map((hint, idx) => (
               <div key={idx} className="flex items-start gap-2">
                 <span className="font-mono font-bold text-[#B26B27] shrink-0">
                   提示 {idx + 1}：
@@ -2368,34 +2599,36 @@ export const StructuredQuestionPlayer: React.FC<StructuredQuestionPlayerProps> =
       </div>
 
       {/* ==================== ZONE 5: 家长引导区 ==================== */}
-      <div className="max-w-3xl mx-auto pt-2 border-t border-[#F1EBE1] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-        <div className="p-3.5 rounded-2xl bg-[#FEF7F5] border border-[#F5DCD5] space-y-1.5">
-          <div className="font-bold text-[#C43C20] inline-flex items-center gap-1.5">
-            <MessageCircle className="w-3.5 h-3.5" />
-            家长可以这样问
-          </div>
-          <p className="text-[#5E4E41] leading-relaxed">
-            {question.parent_guide?.recommended_question ||
-              `“你是怎么一步步想出来的？可以指给爸爸妈妈看看吗？”`}
-          </p>
-          {question.parent_guide?.next_extension && (
-            <p className="text-[11px] text-[#8A7968] pt-1 border-t border-[#F5E4DF]">
-              生活拓展：{question.parent_guide.next_extension}
+      <div className="max-w-3xl mx-auto pt-2 border-t border-[#F1EBE1] space-y-2.5 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-2xl bg-[#FEF7F5] border border-[#F5DCD5] space-y-1.5">
+            <div className="font-bold text-[#C43C20] inline-flex items-center gap-1.5">
+              <MessageCircle className="w-3.5 h-3.5" />
+              家长可以这样问
+            </div>
+            <p className="text-[#5E4E41] leading-relaxed">
+              {question.parent_guide?.recommended_question ||
+                `“你是怎么一步步想出来的？可以指给爸爸妈妈看看吗？”`}
             </p>
-          )}
-        </div>
+            {question.parent_guide?.next_extension && (
+              <p className="text-[11px] text-[#8A7968] pt-1 border-t border-[#F5E4DF]">
+                生活拓展：{question.parent_guide.next_extension}
+              </p>
+            )}
+          </div>
 
-        <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E0D3] space-y-1.5">
-          <div className="font-bold text-[#2F6B55] inline-flex items-center gap-1.5">
-            <Lightbulb className="w-3.5 h-3.5" />
-            真理解判断标准
+          <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E0D3] space-y-1.5">
+            <div className="font-bold text-[#2F6B55] inline-flex items-center gap-1.5">
+              <Lightbulb className="w-3.5 h-3.5" />
+              真理解判断标准
+            </div>
+            <p className="text-[#5E4E41] leading-relaxed">{question.assessment.mastery_evidence}</p>
+            {question.parent_guide?.common_mistake && (
+              <p className="text-[11px] text-[#8A7968] pt-1 border-t border-[#EFE9DF]">
+                常见误区：{question.parent_guide.common_mistake}
+              </p>
+            )}
           </div>
-          <p className="text-[#5E4E41] leading-relaxed">{question.assessment.mastery_evidence}</p>
-          {question.parent_guide?.common_mistake && (
-            <p className="text-[11px] text-[#8A7968] pt-1 border-t border-[#EFE9DF]">
-              常见误区：{question.parent_guide.common_mistake}
-            </p>
-          )}
         </div>
       </div>
     </div>

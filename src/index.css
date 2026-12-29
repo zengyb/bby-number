@@ -17,10 +17,10 @@
   --color-pine: #2F6B55;
   --color-pine-dark: #235341;
   --color-ochre: #B8642B;
-  --color-beech: #E6C491;
-  --color-maple: #F0DEC0;
-  --color-cherry: #D4925E;
-  --color-walnut: #8E6243;
+  --color-beech: #ECD2A4;
+  --color-maple: #ECD2A4;
+  --color-cherry: #ECD2A4;
+  --color-walnut: #ECD2A4;
 }
 
 @layer base {
