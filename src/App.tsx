@@ -481,7 +481,7 @@ export default function App() {
             className="inline-flex items-center gap-2.5 text-base sm:text-lg font-extrabold tracking-tight text-[#2D2118] whitespace-nowrap shrink-0"
           >
             <img
-              src="/assets/aistudio/logo_13a34952.jpg"
+              src="/assets/logo.jpg"
               alt="抱抱羊·数感启蒙"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover bg-white border border-[#EFE2DC] shrink-0"
             />

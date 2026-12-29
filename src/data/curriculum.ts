@@ -43,7 +43,7 @@ export const SCIENTIFIC_THEORIES: ScientificTheoryItem[] = [
     name: '皮亚杰认知发展理论 & 蒙台梭利数理教具观',
     source: 'Jean Piaget / Maria Montessori',
     coreIdea: '前运算期与具体运算初期儿童依靠感官与动手操作建构守恒与逻辑结构；统一模数、误差可控的实木教具能让抽象倍数“看得见、摸得着”。',
-    productLanding: '全系采用 1u = 3cm 统一实体模数与天然木色，用立方体、1u–3u 长条、圆柱体与斜切块建立真实量感，且不让颜色绑死单一数字。',
+    productLanding: '全系采用 1 单位 = 3cm 统一实体模数与天然木色，用立方体、1–3 单位 长条、圆柱体与斜切块建立真实量感，且不让颜色绑死单一数字。',
   },
   {
     id: 'vygotsky',
@@ -144,7 +144,7 @@ export const MATH_MODULES: MathModuleMeta[] = [
     summary: '拆分为“模式规律”与“统一单位测量”两条主线：发现数列数阵规律，并用积木当尺测量长度面积。',
     keywords: ['AB/ABC规律', '数阵补缺', '统一单位测量', '首尾紧挨', '面积覆盖'],
     labTitle: '规律与测量实验室',
-    labSubtitle: '用 1u 原木尺量小汽车/铅笔 + 数列与九宫格数阵推理',
+    labSubtitle: '用 1 单位原木尺量小汽车/铅笔 + 数列与九宫格数阵推理',
     cpaPath: 'C 紧挨排积木量长度 → P 标尺对齐图/规律列 → A 差值比较与数列规则',
   },
   {
@@ -200,7 +200,7 @@ export const DEVELOPMENTAL_STAGES: DevelopmentalStageMeta[] = [
     tagline: '不急着认数字符号，先通过看、抓、摆、放感知 1–3 小数量、明显多少与基础方位。',
     keywords: ['瞬时识数 1–3', '一一对应', '上下内外前后', '单属性分类'],
     recommendedKitId: 'kit1',
-    safetyNote: '低龄实体操作全部采用 3cm 防吞咽大颗粒原木（1u/2u 基础块、三角柱与 1u 圆柱），家长全程陪伴观察。',
+    safetyNote: '低龄实体操作全部采用 3cm 防吞咽大颗粒原木（1 单位/2 单位 基础块、三角柱与 1 单位圆柱），家长全程陪伴观察。',
     dailyRoutine: '建议每次 8–10 分钟：玩 2 题「M1 瞬时识数」+ 1 题「M3 网格方位」，配合 3–5 块实体积木做“拿一块、数一个”的亲子互动。',
     moduleWeights: { M1: 30, M2: 10, M3: 25, M4: 15, M5: 10, M6: 10 },
     coachingScripts: [
@@ -230,7 +230,7 @@ export const DEVELOPMENTAL_STAGES: DevelopmentalStageMeta[] = [
     tagline: '理解“最后一个数代表总数（基数）”，掌握 5 以内实物分合、比较多少与基础图形拼合。',
     keywords: ['1–5 基数与守恒', '5 的多种分法', 'AB/AAB 规律', '两片拼方与圆柱'],
     recommendedKitId: 'kit1',
-    safetyNote: '此阶段使用 3cm 标准立方体、2u 长条、对角三角柱与 1u 圆柱体，通过真实拼合体验“两个一半是一整个”与曲面滚动。',
+    safetyNote: '此阶段使用 3cm 标准立方体、2 单位长条、对角三角柱与 1 单位圆柱体，通过真实拼合体验“两个一半是一整个”与曲面滚动。',
     dailyRoutine: '建议每次 12 分钟：在「M2 小兔子分篮子」里探索 5 的分法，再打印 1 张 L1/L2 纸质底图让孩子用实体积木填满。',
     moduleWeights: { M1: 25, M2: 15, M3: 20, M4: 15, M5: 15, M6: 10 },
     coachingScripts: [
@@ -260,12 +260,12 @@ export const DEVELOPMENTAL_STAGES: DevelopmentalStageMeta[] = [
     tagline: '从单个数量走向“数学关系”：玩透 10 以内分合补数、积木单位测量、图形割补与对称结构。',
     keywords: ['10 以内分合凑十', '积木单位测量', '左右与对称', '图形割补'],
     recommendedKitId: 'kit2',
-    safetyNote: '升级使用全龄成长套（含 3u 长方体、2u 长圆柱、斜切楔形与 1.5cm 半高薄片），重点引导孩子用完整语言说出自己的思考过程。',
+    safetyNote: '升级使用全龄成长套（含 3 单位长方体、2 单位长圆柱、斜切楔形与 1.5cm 半高薄片），重点引导孩子用完整语言说出自己的思考过程。',
     dailyRoutine: '建议每次 15 分钟：轮换玩「M5 原木尺测量」「M3 多角度三视图」与「M4 几何切分」，周末结合 1:1 底图挑战 L2–L3 任务卡。',
     moduleWeights: { M1: 20, M2: 20, M3: 15, M4: 20, M5: 15, M6: 10 },
     coachingScripts: [
       {
-        scene: '用 1u 原木方块测量小汽车长度时',
+        scene: '用 1 单位原木方块测量小汽车长度时',
         say: '“为什么每一块 3cm 积木要首尾紧挨着、不能留缝隙也不能重叠？”',
         why: '这是小学测量单位教学的核心原理，提前在动手操作中自然悟透。',
       },
@@ -296,7 +296,7 @@ export const DEVELOPMENTAL_STAGES: DevelopmentalStageMeta[] = [
     coachingScripts: [
       {
         scene: '解两步原木天平代换题时',
-        say: '“我们先不急着算答案，第一步可以把 3u 长条换成什么？第二步再换成什么？”',
+        say: '“我们先不急着算答案，第一步可以把 3 单位长条换成什么？第二步再换成什么？”',
         why: '用直观的实物替换孕育中学代数方程的“等量代换”底层思维。',
       },
       {
@@ -306,7 +306,7 @@ export const DEVELOPMENTAL_STAGES: DevelopmentalStageMeta[] = [
       },
       {
         scene: '孩子解出一道开放拼搭题后',
-        say: '“你已经找到了一种完美拼法！如果不让用 3u 长条，还能想出第二种不一样的方法吗？”',
+        say: '“你已经找到了一种完美拼法！如果不让用 3 单位长条，还能想出第二种不一样的方法吗？”',
         why: '让孩子体会“数学问题常有多种合法解法，但每种都必须满足条件约束”。',
       },
     ],
@@ -451,12 +451,12 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S1',
     moduleId: 'M4',
     topic: '两块积木简单拼合',
-    goal: '动手把两块 1u 方块靠齐拼成一根长条，体验组合变化。',
+    goal: '动手把两块 1 单位方块靠齐拼成一根长条，体验组合变化。',
     prerequisite: '基本抓握与对齐能力。',
     cpa: 'C',
     observeTip: '能独立把两块积木边对边对齐，无明显错位。',
     l1Task: '自由把两块方块靠在一起变成小火车。',
-    l4Challenge: '把拼好的 2 块与一根 2u 长条靠在一起比一比是否一样长。',
+    l4Challenge: '把拼好的 2 块与一根 2 单位长条靠在一起比一比是否一样长。',
     recommendedAction: 'workshop',
   },
   {
@@ -468,7 +468,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '感知物体大小差异。',
     cpa: 'C',
     observeTip: '比较时开始知道把底端对齐再看另一端。',
-    l1Task: '把 1u 方块和 3u 长条并排放在桌面对比。',
+    l1Task: '把 1 单位方块和 3 单位长条并排放在桌面对比。',
     l4Challenge: '搭一座比家长更高的积木塔。',
     recommendedAction: 'lab',
   },
@@ -494,7 +494,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '能辨认基础颜色与形状。',
     cpa: 'C',
     observeTip: '分类过程中不中途换标准，能把同一类归在一起。',
-    l1Task: '把所有深胡桃木积木挑出来放一边。',
+    l1Task: '把所有带斜面的积木挑出来放一边。',
     l4Challenge: '找出混在一堆方块里的那一块三角形“小捣蛋”。',
     recommendedAction: 'lab',
   },
@@ -521,7 +521,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     goal: '能用一一对应或整体量感判断两盘积木“更多、更少、一样多”。',
     prerequisite: '理解明显多与少。',
     cpa: 'P',
-    observeTip: '两盘形状不同但总面积相等时（如 2u 对 1u+1u）能判断一样多。',
+    observeTip: '两盘形状不同但总面积相等时（如 2 单位对 1 单位+1 单位）能判断一样多。',
     l1Task: '把两组积木上下对齐排成两行比多少。',
     l4Challenge: '不数数，一眼比出不同组合的两盘原木谁更大。',
     recommendedAction: 'lab',
@@ -561,7 +561,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '掌握上下内外前后。',
     cpa: 'P',
     observeTip: '对照 3–4 块积木的平面图示，能准确复刻出相同位置关系。',
-    l1Task: '把红色樱桃木放进两块浅色方块的中间。',
+    l1Task: '把 3 单位长条放进两块小方块的中间。',
     l4Challenge: '看一眼 3 块积木的队列，盖住后再靠记忆搭出来。',
     recommendedAction: 'lab',
   },
@@ -575,7 +575,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     cpa: 'C',
     observeTip: '通过旋转调整方向，独立把两片三棱柱拼合成严丝合缝的立方体。',
     l1Task: '把两片三棱柱分开观察再贴在一起。',
-    l4Challenge: '在 1:1 纸质底图上用三棱柱和方块混合填满 4u 正方形。',
+    l4Challenge: '在 1:1 纸质底图上用三棱柱和方块混合填满 4 单位正方形。',
     recommendedAction: 'workshop',
   },
   {
@@ -613,7 +613,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '感知明显长短高矮。',
     cpa: 'C',
     observeTip: '懂得把起点对齐再比长短，知道给矮塔添几块就一样高。',
-    l1Task: '把 1u、2u 和 3u 长条左端对齐比长短。',
+    l1Task: '把 1 单位、2 单位和 3 单位长条左端对齐比长短。',
     l4Challenge: '用积木补齐短的那一根让两根一样长。',
     recommendedAction: 'lab',
   },
@@ -622,12 +622,12 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S2',
     moduleId: 'M6',
     topic: '单步等量替换与找不同',
-    goal: '理解“1 根 2u 长条可以换成 2 颗 1u 方块”，并能找出不合群积木。',
+    goal: '理解“1 根 2 单位长条可以换成 2 颗 1 单位方块”，并能找出不合群积木。',
     prerequisite: '单一属性分类与 1–5 计数。',
     cpa: 'P',
     observeTip: '在单步天平题中能把 1 根长条替换成 2 颗小方块算出总数。',
-    l1Task: '用天平线索验证 1 根 2u 刚好平 2 颗 1u。',
-    l4Challenge: '面对 1 根 2u 加 1 颗 1u，能不靠摆实物直接说出等于 3 颗 1u。',
+    l1Task: '用天平线索验证 1 根 2 单位刚好平 2 颗 1 单位。',
+    l4Challenge: '面对 1 根 2 单位加 1 颗 1 单位，能不靠摆实物直接说出等于 3 颗 1 单位。',
     recommendedAction: 'lab',
   },
 
@@ -680,7 +680,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '掌握 5 以内增减变化。',
     cpa: 'A',
     observeTip: '知道 4+3=7 时，也能顺势推出 7 拿走 3 剩下 4。',
-    l1Task: '拼满 6u 区域后拿走其中一根 2u，观察剩余空位。',
+    l1Task: '拼满 6 单位区域后拿走其中一根 2 单位，观察剩余空位。',
     l4Challenge: '连续经历先添再拿的混合情境，准确算出最后数量。',
     recommendedAction: 'lab',
   },
@@ -718,8 +718,8 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     goal: '观察多边形边角特征，用割补思路理解平行四边形/梯形及基础分数等分。',
     prerequisite: '掌握两片三角拼正方形。',
     cpa: 'P',
-    observeTip: '能把 6u 或 8u 整体公平分成 3 份（1/3）或 4 份（1/4）并选出对应木块。',
-    l1Task: '用不同积木组合铺满 8u 大扁板。',
+    observeTip: '能把 6 单位或 8 单位整体公平分成 3 份（1/3）或 4 份（1/4）并选出对应木块。',
+    l1Task: '用不同积木组合铺满 8 单位大扁板。',
     l4Challenge: '通过移动斜角把平行四边形在脑海中“割补”成长方形。',
     recommendedAction: 'lab',
   },
@@ -728,11 +728,11 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S3',
     moduleId: 'M5',
     topic: '用统一积木单位测量长度与面积覆盖',
-    goal: '用 1u 原木方块紧挨排列测量物品长度，并比较不同区域谁的覆盖面积更大。',
+    goal: '用 1 单位原木方块紧挨排列测量物品长度，并比较不同区域谁的覆盖面积更大。',
     prerequisite: '会底端对齐直接比较长短。',
     cpa: 'P',
     observeTip: '理解测量必须“单位统一、起点对齐、首尾紧挨无空隙”。',
-    l1Task: '数出小汽车旁边紧挨排了几块 1u 原木方块。',
+    l1Task: '数出小汽车旁边紧挨排了几块 1 单位原木方块。',
     l4Challenge: '量出两件物品各自有几块积木长，并说出长出几块。',
     recommendedAction: 'lab',
   },
@@ -741,11 +741,11 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S3',
     moduleId: 'M5',
     topic: 'ABC 循环、递增数列与 3×3 九宫格',
-    goal: '发现三拍循环、每次加减 1u 的阶梯规律及 3×3 每行每列不重复规则。',
+    goal: '发现三拍循环、每次加减 1 单位的阶梯规律及 3×3 每行每列不重复规则。',
     prerequisite: '掌握 AB/AAB 规律。',
     cpa: 'P',
     observeTip: '能独立说出空位处为什么放这一块，而不靠碰运气蒙选。',
-    l1Task: '补全 1u→2u→3u→4u→? 递增积木楼梯。',
+    l1Task: '补全 1 单位→2 单位→3 单位→4 单位→? 递增积木楼梯。',
     l4Challenge: '完成 3×3 原木数独九宫格补缺。',
     recommendedAction: 'lab',
   },
@@ -758,7 +758,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '能完成单步等量替换。',
     cpa: 'A',
     observeTip: '能按“先换中间量、再换目标量”两步口述推理过程。',
-    l1Task: '同时满足“樱桃木”且“不是三角形”的积木筛选。',
+    l1Task: '同时满足“长度大于 1 单位”且“不是圆柱”的积木筛选。',
     l4Challenge: '从 1 扁块 = 2 长条、1 长条 = 2 方块推出 1 扁块 + 1 长条等于几颗方块。',
     recommendedAction: 'lab',
   },
@@ -769,12 +769,12 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S4',
     moduleId: 'M1',
     topic: '10–20 数量估计与多组排序',
-    goal: '借助 5u/10u 组合锚点快速估计 10 以上组合数量，并支持倒数、跳数与排序。',
+    goal: '借助 5 单位/10 单位组合锚点快速估计 10 以上组合数量，并支持倒数、跳数与排序。',
     prerequisite: '熟练掌握 10 以内数数与守恒。',
     cpa: 'A',
-    observeTip: '面对多块 3u/2u 组合能利用 5/10 锚点一眼估出总量大小。',
-    l1Task: '用 3u+2u 凑成 5u，再凑两排建立 10u 视觉标杆。',
-    l4Challenge: '3 秒闪卡精准判断 6–10u 之间仅差 0.5u 或 1u 的两盘大小。',
+    observeTip: '面对多块 3 单位/2 单位组合能利用 5/10 锚点一眼估出总量大小。',
+    l1Task: '用 3 单位+2 单位凑成 5 单位，再凑两排建立 10 单位视觉标杆。',
+    l4Challenge: '3 秒闪卡精准判断 6–10 单位之间仅差 半单位 或 1 单位的两盘大小。',
     recommendedAction: 'lab',
   },
   {
@@ -786,7 +786,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     prerequisite: '熟练掌握 10 以内分合补数。',
     cpa: 'A',
     observeTip: '面对“商品 7 元、实付 10 元”能迅速用 7+3=10 算出找零 3 元。',
-    l1Task: '用两根 5u 标尺模拟 10 元付账与找零。',
+    l1Task: '用两根 5 单位标尺模拟 10 元付账与找零。',
     l4Challenge: '不用掰手指，用两种不同策略口算 12 元多块结账。',
     recommendedAction: 'lab',
   },
@@ -821,7 +821,7 @@ export const CURRICULUM_SKILL_NODES: CurriculumSkillNode[] = [
     stageId: 'S4',
     moduleId: 'M4',
     topic: '复合多边形面积与分数迁移',
-    goal: '用“大框减切角”的逆向思维求不规则图形面积，灵活处理 12u 的 1/3、1/4 等分。',
+    goal: '用“大框减切角”的逆向思维求不规则图形面积，灵活处理 12 单位的 1/3、1/4 等分。',
     prerequisite: '掌握基础 1/2、1/4 概念。',
     cpa: 'A',
     observeTip: '能口述“4×4=16 格切掉 4 个半格等于 14 格”之类的减法面积思路。',
@@ -902,33 +902,33 @@ export function getChallengePedagogy(ch: ChallengeCard): PedagogicalCardDetail {
 
   const story =
     ch.level === 1
-      ? `抱抱羊要铺好一块 ${ch.targetArea}u 的原木小地毯「${ch.title}」，快挑出合适的积木严丝合缝盖满它吧！`
+      ? `抱抱羊要铺好一块 ${ch.targetArea} 个单位的原木小地毯「${ch.title}」，快挑出合适的积木严丝合缝盖满它吧！`
       : ch.level === 2
-      ? `森林设计师给抱抱羊出了一道「${ch.title}」图纸（共 ${ch.targetArea}u），需要动脑搭配不同形状才能正好铺平。`
-      : `终极挑战来啦！工程师抱抱羊邀请你按规则完成「${ch.title}」（${ch.targetArea}u），看看能否发现隐藏的数学秘密。`;
+      ? `森林设计师给抱抱羊出了一道「${ch.title}」图纸（共 ${ch.targetArea} 个单位），需要动脑搭配不同形状才能正好铺平。`
+      : `终极挑战来啦！工程师抱抱羊邀请你按规则完成「${ch.title}」（共 ${ch.targetArea} 个单位），看看能否发现隐藏的数学秘密。`;
 
   const commonMistake = /三角|斜|梯形|菱形|八边形/.test(ch.title + desc)
-    ? '孩子常把直角三棱柱的斜边朝外放导致露出边界，或忽略旋转 90°/180° 才能互嵌拼平。'
+    ? '孩子常把半单位三角的斜边朝外放导致露出边界，或忽略旋转 90°/180° 才能互嵌拼平。'
     : /圆柱|滚木/.test(ch.title + desc)
-    ? '孩子可能误以为圆形底面无法放进方格，其实 3cm 直径圆柱与 3cm 立方体严格对齐同一模数格。'
+    ? '孩子可能误以为圆形底面无法放进方格，其实 1 单位圆柱和 1 单位方块占用的格子大小完全一致。'
     : /只能|至少|不用|不同/.test(desc)
     ? '孩子容易只顾把轮廓填满，忘记任务中“限定块数”或“不使用某块”的条件约束。'
     : '孩子常把积木摆得超过虚线框或留出小缝隙，误以为“大概盖住”就完成了。';
 
   const scaffoldHint = /三角|斜|梯形|菱形|八边形/.test(ch.title + desc)
     ? '先让孩子把长方形主体铺好，再开启「提示分割线」观察斜角处的三角形方向，鼓励亲手点击「旋转」试一试。'
-    : '不要直接替孩子放积木，先指着剩余的空白格子问：“这里还空着几格？哪一根 3cm 模数积木刚好能填进去？”';
+    : '不要直接替孩子放积木，先指着剩余的空白格子问：“这里还空着几个单位？哪一根积木刚好能填进去？”（沟通时也可把“单位”换成“元”或“步”）';
 
   const l1ToL4 = {
-    L1: `感知探索：先自由拿取几块原木放进 ${ch.targetArea}u 虚线框，感受边框大小。`,
-    L2: `指令操作：严格按「${ch.desc}」完成精准覆盖，不超出也不留缝。`,
-    L3: `关系发现：观察已用积木的当量总和是否刚好等于 ${ch.targetArea}u，说出它们如何凑成整体。`,
-    L4: `迁移挑战：清空托盘，试着换一种完全不同的积木组合，或者打印 1:1 纸卡用实体积木重摆一遍！`,
+    L1: `感知探索：先自由拿取几块积木放进 ${ch.targetArea} 个单位虚线框，感受边框大小。`,
+    L2: `指令操作：按要求完成精准覆盖（${ch.desc}），不超出也不留缝。`,
+    L3: `关系发现：数一数已用积木的总单位数是否刚好等于 ${ch.targetArea} 个单位，说说它们怎么凑成整体。`,
+    L4: `迁移挑战：清空托盘，换一种不同的积木组合再拼一遍，也可以把“单位”换成“元”玩购物凑数游戏！`,
   };
 
   const masteryCriteria = [
-    `不超出边界、不留空隙地完成 ${ch.targetArea}u 轮廓覆盖`,
-    `能用自己的话解释所用积木为什么合起来正好等于 ${ch.targetArea}u`,
+    `不超出边界、不留空隙地完成 ${ch.targetArea} 个单位轮廓覆盖`,
+    `能用自己的话解释所用积木为什么合起来正好等于 ${ch.targetArea} 个单位`,
     `撤去分割提示线或换到 1:1 实体纸卡上仍能独立复现`,
   ];
 

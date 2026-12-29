@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import { TowerViewKind } from '../utils/gameGenerators';
 
 type VerifierPreset = 'iso' | 'topview' | 'frontview' | 'leftview' | 'rightview';
@@ -8,6 +8,7 @@ type VerifierPreset = 'iso' | 'topview' | 'frontview' | 'leftview' | 'rightview'
 interface Tower3DVerifierProps {
   heights: number[][];
   targetView?: TowerViewKind;
+  onClose?: () => void;
 }
 
 const PRESET_BUTTONS: Array<{ id: VerifierPreset; label: string }> = [
@@ -24,9 +25,9 @@ function createBeechTexture(): THREE.CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#E6C99E';
+    ctx.fillStyle = '#ECD2A4';
     ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = '#C9A272';
+    ctx.strokeStyle = '#D8B682';
     ctx.globalAlpha = 0.28;
     for (let i = 0; i < 28; i++) {
       ctx.lineWidth = (i % 3) * 0.6 + 0.8;
@@ -82,7 +83,7 @@ function getPresetCameraState(
   }
 }
 
-export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targetView }) => {
+export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targetView, onClose }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const initialPreset: VerifierPreset =
@@ -361,14 +362,26 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
             珊瑚红条 = 正前方前缘
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => handleSelectPreset('iso')}
-          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E41] hover:text-[#2D2118]"
-        >
-          <RotateCcw className="w-3 h-3" />
-          复位立体
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSelectPreset('iso')}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E41] hover:text-[#2D2118]"
+          >
+            <RotateCcw className="w-3 h-3" />
+            复位立体
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-[#DFD5C5] hover:border-[#2D2118] text-[11px] font-bold text-[#2D2118] transition-colors"
+            >
+              <X className="w-3 h-3" />
+              返回题目图
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Interactive WebGL Viewport */}

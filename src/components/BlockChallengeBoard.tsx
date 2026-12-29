@@ -15,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   RotateCw,
+  Ruler,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
@@ -27,7 +28,15 @@ import {
   STAGE_MAP,
   getChallengePedagogy,
 } from '../data/curriculum';
-import { PIECE_DEFS, PIECE_ORDER, TRAY_H, TRAY_W, WOOD_META, getKitById } from '../data/kits';
+import {
+  PIECE_DEFS,
+  PIECE_ORDER,
+  TRAY_H,
+  TRAY_W,
+  UNIT_CM,
+  WOOD_META,
+  getKitById,
+} from '../data/kits';
 import {
   ChallengeCard,
   KitId,
@@ -36,6 +45,7 @@ import {
   PieceType,
   PlacedPiece,
   StageId,
+  StructuredQuestion,
   ViewDimension,
 } from '../types/moduwood';
 import { playWoodSound } from '../utils/audio';
@@ -48,6 +58,7 @@ import {
   getTransformedPoly,
 } from '../utils/geometry';
 import { ProportionalBlock } from './ProportionalBlock';
+import { UnitTipPopover } from './UnitTipPopover';
 import { Wood3DViewport } from './Wood3DViewport';
 
 interface BlockChallengeBoardProps {
@@ -60,7 +71,13 @@ interface BlockChallengeBoardProps {
   solvedChallengeIds: string[];
   onMarkChallengeSolved: (challengeId: string) => void;
   onPrintChallenge: (challengeId: string) => void;
-  onOpenPadMode: (source: 'challenge' | 'board', challengeId?: string, pieces?: PlacedPiece[]) => void;
+  onOpenPadMode: (
+    source: 'question' | 'challenge' | 'board',
+    challengeId?: string,
+    pieces?: PlacedPiece[],
+    question?: StructuredQuestion,
+  ) => void;
+  savedPxPerCm?: number | null;
   shopEnabled?: boolean;
   shopKits?: KitSpec[];
   onOpenShopDrawer: (focusKitId?: KitId) => void;
@@ -96,6 +113,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
   onMarkChallengeSolved,
   onPrintChallenge,
   onOpenPadMode,
+  savedPxPerCm = null,
   shopEnabled = false,
   shopKits,
   onOpenShopDrawer,
@@ -111,6 +129,23 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
   const [showTaskMenu, setShowTaskMenu] = useState(false);
   const [showPedagogyDetail, setShowPedagogyDetail] = useState(true);
   const [mobileAssistOpen, setMobileAssistOpen] = useState(false);
+  const [boardScaleMode, setBoardScaleMode] = useState<'real1to1' | 'fit'>(() =>
+    savedPxPerCm ? 'real1to1' : 'fit',
+  );
+  const prevSavedPxRef = useRef<number | null>(savedPxPerCm);
+
+  useEffect(() => {
+    if (savedPxPerCm && prevSavedPxRef.current !== savedPxPerCm) {
+      setBoardScaleMode('real1to1');
+    } else if (!savedPxPerCm) {
+      setBoardScaleMode('fit');
+    }
+    prevSavedPxRef.current = savedPxPerCm;
+  }, [savedPxPerCm]);
+
+  const useReal1to1 = Boolean(savedPxPerCm && boardScaleMode === 'real1to1');
+  const realBoardW = savedPxPerCm ? Math.round(TRAY_W * UNIT_CM * savedPxPerCm) : 580;
+  const realBoardH = savedPxPerCm ? Math.round(TRAY_H * UNIT_CM * savedPxPerCm) : 435;
 
   const nextUidRef = useRef<number>(10);
   const lastCelebratedRef = useRef<string | null>(null);
@@ -370,7 +405,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
         prev.map((p) => (p.uid === selectedPiece.uid ? { ...p, z: nextZ } : p)),
       );
       playWoodSound('rotate', soundEnabled);
-      onNotify(nextZ > 0 ? `已叠高至 +${nextZ}u 层，切到 3D 可侧视观察` : '已放回底层');
+      onNotify(nextZ > 0 ? `已叠高至 +${nextZ} 层，切到 3D 可侧视观察` : '已放回底层');
     } else {
       onNotify('目标高度层已有积木占领，请先换个位置', 'warn');
     }
@@ -630,6 +665,16 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
 
           {showPedagogyDetail && (
             <div className="p-3.5 space-y-3 text-[11.5px] leading-relaxed text-[#5E4E41]">
+              {currentChallenge.parentPrompt && (
+                <div className="p-2.5 rounded-lg bg-[#FEF7F5] border border-[#F5DCD5] space-y-0.5">
+                  <div className="text-[11px] font-bold text-[#C43C20] inline-flex items-center gap-1">
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    家长引导
+                  </div>
+                  <p className="text-[#4A3630]">{currentChallenge.parentPrompt}</p>
+                </div>
+              )}
+
               <div>
                 <div className="text-[11px] font-bold text-[#2D2118] mb-0.5">情境导入</div>
                 <p>{challengePedagogy.story}</p>
@@ -686,7 +731,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-[#2D2118]">盘面数感洞察</span>
           <span className="font-mono tabular-nums text-[11px] text-[#6B5B4E]">
-            已摆 {totalU}u / 目标 {currentChallenge.targetArea}u
+            已摆 {totalU} 单位 / 目标 {currentChallenge.targetArea} 单位
           </span>
         </div>
 
@@ -707,7 +752,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
           </div>
         ) : (
           <p className="text-[11px] text-[#8A7968] leading-snug">
-            拼合不同积木（如 2 块 1u 对比 2u，或双三角互嵌）时，将自动浮现对应等价关系。
+            拼合不同积木（如 2 个 1 单位方块对比 2 单位长条，或两片半单位三角互嵌）时，将自动浮现等价关系。
           </p>
         )}
       </div>
@@ -742,13 +787,16 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 lg:h-[min(740px,calc(100vh-195px))] lg:min-h-[650px] lg:overflow-hidden">
-      {/* ==================== DESKTOP LEFT COLUMN: PROPORTIONAL BLOCK PALETTE ==================== */}
-      <aside className="hidden lg:flex lg:col-span-3 lg:h-full lg:min-h-0 p-4 border-r border-[#EAE3D7] bg-[#FCFAF7] flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-[#2D2118]">原木积木仓</h3>
-            <p className="text-[11px] text-[#6B5B4E]">点击积木放入中央底盘</p>
+    <div className="grid grid-cols-1 lg:grid-cols-[206px_minmax(0,1fr)_268px] xl:grid-cols-[216px_minmax(0,1fr)_276px] lg:h-[min(760px,calc(100vh-195px))] lg:min-h-[650px] lg:overflow-hidden">
+      {/* ==================== DESKTOP LEFT COLUMN: COMPACT PROPORTIONAL BLOCK PALETTE ==================== */}
+      <aside className="hidden lg:flex lg:h-full lg:min-h-0 p-3 border-r border-[#EAE3D7] bg-[#FCFAF7] flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h3 className="text-[13px] font-bold text-[#2D2118] whitespace-nowrap">原木积木仓</h3>
+              <UnitTipPopover align="left" />
+            </div>
+            <p className="text-[10.5px] text-[#6B5B4E] truncate">点击放入中央底盘</p>
           </div>
           <button
             type="button"
@@ -756,7 +804,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
               setLimitByKit((v) => !v);
               onNotify(!limitByKit ? '已按本关配套木块限量' : '已切换为无限自由取用');
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
               limitByKit ? 'bg-[#2D2118] text-white' : 'bg-[#2F6B55] text-white'
             }`}
           >
@@ -764,7 +812,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
           </button>
         </div>
 
-        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
           {visiblePieceTypes.map((type) => {
             const def = PIECE_DEFS[type];
             const total = activeInventory[type] || 0;
@@ -776,24 +824,24 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={() => handleSpawnPiece(type)}
-                className={`w-full flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all ${
+                className={`w-full flex items-center gap-2 p-1.5 rounded-xl border text-left transition-all ${
                   disabled
                     ? 'bg-[#F5F1EB] border-[#E9E2D7] opacity-40 cursor-not-allowed'
                     : 'bg-white border-[#E6DFD3] hover:border-[#8E6243] active:scale-[0.98] cursor-pointer'
                 }`}
               >
-                <div className="w-[64px] h-[34px] flex items-center justify-center shrink-0">
-                  <ProportionalBlock type={type} unitPx={13} showUnitSeam={false} />
+                <div className="w-[46px] h-[30px] flex items-center justify-center shrink-0">
+                  <ProportionalBlock type={type} unitPx={11.5} showUnitSeam={false} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-[#2D2118] truncate">{def.shortName}</span>
-                    <span className="text-[11px] font-mono tabular-nums text-[#6B5B4E] shrink-0">
+                    <span className="text-[11.5px] font-bold text-[#2D2118] truncate">{def.shortName}</span>
+                    <span className="text-[10.5px] font-mono tabular-nums text-[#6B5B4E] shrink-0">
                       {limitByKit ? `${remain}/${total}` : '∞'}
                     </span>
                   </div>
-                  <div className="text-[10.5px] font-mono tabular-nums text-[#8A7968]">
-                    {def.dimText}cm · {def.volume}u
+                  <div className="text-[10px] font-mono tabular-nums text-[#8A7968] truncate">
+                    {def.dimText}cm · {def.volume === 0.5 ? '半单位' : `${def.volume} 单位`}
                   </div>
                 </div>
               </button>
@@ -803,9 +851,9 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
       </aside>
 
       {/* ==================== CENTER COLUMN: FOCUSED BOARD HERO ==================== */}
-      <div className="lg:col-span-6 lg:h-full lg:min-h-0 lg:overflow-y-auto p-3 sm:p-5 flex flex-col items-center bg-[#F8F4ED]/65">
+      <div className="lg:h-full lg:min-h-0 lg:overflow-y-auto p-3 sm:p-5 flex flex-col items-center bg-[#F8F4ED]/65">
         {/* Minimal Focused Task Header Above Board (Only 2 Clean Rows) */}
-        <div className="w-full max-w-[580px] mb-3 space-y-2.5">
+        <div className="w-full max-w-[660px] mb-3 space-y-2.5">
           {/* Row 1: Compact Task Switcher + Progress + Quick View Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Compact Prev / Dropdown Selector / Next */}
@@ -877,7 +925,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
                             {item.title}
                           </span>
                           <span className="shrink-0 flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-[#8A7968]">{item.targetArea}u</span>
+                            <span className="text-[#8A7968]">{item.targetArea} 单位</span>
                             {done && <Check className="w-3.5 h-3.5 text-[#2F6B55]" />}
                           </span>
                         </button>
@@ -921,6 +969,33 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
 
               <button
                 type="button"
+                onClick={() => {
+                  if (!savedPxPerCm) {
+                    onNotify('请先在 Pad 1:1 垫板完成实物尺寸校准，校准后底盘将自动按 1:1 实物大小展示');
+                    onOpenPadMode('challenge', currentChallenge.id, placedPieces);
+                    return;
+                  }
+                  setBoardScaleMode((m) => (m === 'real1to1' ? 'fit' : 'real1to1'));
+                }}
+                title={
+                  savedPxPerCm
+                    ? useReal1to1
+                      ? '当前按已校准 1:1 实物尺寸显示，点击切回适配屏幕'
+                      : '点击切换为已校准 1:1 实物尺寸'
+                    : '尚未校准屏幕实物尺寸，点击前往校准'
+                }
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
+                  useReal1to1
+                    ? 'bg-[#EDF5F1] border-[#2F6B55] text-[#2F6B55]'
+                    : 'bg-white border-[#E6DFD3] text-[#5E4E41] hover:bg-[#FAF8F5]'
+                }`}
+              >
+                <Ruler className="w-3 h-3" />
+                {useReal1to1 ? '1:1 实物' : '适配屏幕'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setViewDim((d) => (d === '2d' ? '3d' : '2d'))}
                 className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
                   viewDim === '3d'
@@ -944,18 +1019,11 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
             </div>
           </div>
 
-          {/* Row 2: Clean Core Task Prompt + Parent 1-Sentence Guidance */}
-          <div className="p-3 rounded-xl bg-white border border-[#E6DFD3] space-y-1.5">
-            <div className="text-xs sm:text-[13px] text-[#2D2118] font-medium leading-relaxed">
+          {/* Row 2: Compact Core Task Prompt (parent guidance moved to right pedagogy card) */}
+          <div className="px-3 py-2 rounded-xl bg-white border border-[#E6DFD3] space-y-1.5">
+            <div className="text-xs sm:text-[13px] text-[#2D2118] font-medium leading-snug">
               <span className="font-bold text-[#E85334] mr-1.5">任务</span>
               {currentChallenge.desc}
-            </div>
-            <div className="pt-1.5 border-t border-[#F3EDE3] flex items-start gap-1.5 text-[11.5px] text-[#6B5B4E] leading-relaxed">
-              <MessageCircle className="w-3.5 h-3.5 text-[#E85334] shrink-0 mt-0.5" />
-              <span>
-                <strong className="text-[#4A3630]">家长引导：</strong>
-                {currentChallenge.parentPrompt}
-              </span>
             </div>
 
             {challengeEval.solved && (
@@ -988,22 +1056,40 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
 
         {/* ==================== CENTERED 2D WOODEN TRAY / 3D VIEWPORT ==================== */}
         {viewDim === '2d' ? (
-          <div className="wood-frame-surface w-full max-w-[580px] p-2.5 sm:p-3.5 rounded-2xl">
-            <div className="flex items-center justify-between px-1 mb-1.5 text-[11px] text-[#5B4531]">
-              <span className="font-mono tabular-nums">原木底盘 · 24×18cm (8×6u)</span>
-              <span className="hidden sm:inline">拖拽吸附 · 双三角靠近自动互嵌</span>
-            </div>
+          <div className={useReal1to1 ? 'w-full overflow-x-auto pb-1 flex' : 'w-full max-w-[660px]'}>
+            <div
+              className={`wood-frame-surface p-2.5 sm:p-3.5 rounded-2xl ${
+                useReal1to1 ? 'm-auto shrink-0' : 'w-full'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 px-1 mb-1.5 text-[11px] text-[#5B4531]">
+                <span className="font-mono tabular-nums">
+                  原木底盘 · 24×18cm（8×6 格）
+                  {useReal1to1 && savedPxPerCm ? ` · 1:1 实寸（${savedPxPerCm.toFixed(1)}px/cm）` : ''}
+                </span>
+                <span className="hidden sm:inline">拖拽吸附 · 双三角靠近自动互嵌</span>
+              </div>
 
-            <div className="tray-recess rounded-xl overflow-hidden w-full aspect-[8/6]">
-              <svg
-                ref={svgRef}
-                viewBox={`0 0 ${TRAY_W} ${TRAY_H}`}
-                className="w-full h-full block touch-none select-none"
-                onPointerDown={() => setSelectedUid(null)}
-                onPointerMove={handleTrayPointerMove}
-                onPointerUp={handleTrayPointerUp}
-                onPointerCancel={handleTrayPointerUp}
+              <div
+                className={`tray-recess rounded-xl overflow-hidden ${
+                  useReal1to1 ? 'shrink-0' : 'w-full aspect-[8/6]'
+                }`}
+                style={useReal1to1 ? { width: `${realBoardW}px`, height: `${realBoardH}px` } : undefined}
               >
+                <svg
+                  ref={svgRef}
+                  viewBox={`0 0 ${TRAY_W} ${TRAY_H}`}
+                  style={useReal1to1 ? { width: `${realBoardW}px`, height: `${realBoardH}px` } : undefined}
+                  className={
+                    useReal1to1
+                      ? 'block touch-none select-none'
+                      : 'w-full h-full block touch-none select-none'
+                  }
+                  onPointerDown={() => setSelectedUid(null)}
+                  onPointerMove={handleTrayPointerMove}
+                  onPointerUp={handleTrayPointerUp}
+                  onPointerCancel={handleTrayPointerUp}
+                >
                 {showGrid && (
                   <g>
                     {Array.from({ length: TRAY_W - 1 }, (_, i) => i + 1).map((x) => (
@@ -1264,11 +1350,11 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
                           fontSize={fontSize}
                           fontFamily="JetBrains Mono, monospace"
                           fontWeight={600}
-                          fill={def.wood === 'walnut' ? '#FAF3E7' : '#2D2118'}
+                          fill="#2D2118"
                           fillOpacity={0.84}
                           pointerEvents="none"
                         >
-                          {zLevel > 0 ? `${def.volume}u↑` : `${def.volume}u`}
+                          {zLevel > 0 ? `${def.volume === 0.5 ? '半' : def.volume}↑` : `${def.volume === 0.5 ? '半' : def.volume}`}
                         </text>
 
                         {isSelected && !isDragging &&
@@ -1376,25 +1462,34 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
 
             <div className="flex items-center justify-between px-1 mt-1.5 text-[11px] font-mono tabular-nums text-[#6B5B4E]">
               <span>
-                目标 {currentChallenge.targetArea}u · 已摆 {totalU}u（{placedPieces.length} 块）
+                目标 {currentChallenge.targetArea} 单位 · 已摆 {totalU} 单位（{placedPieces.length} 块）
               </span>
-              <span>1u = 3cm</span>
+              <span>1 单位 = 3cm</span>
+            </div>
             </div>
           </div>
         ) : (
-          <div className="w-full max-w-[580px]">
-            <Wood3DViewport pieces={placedPieces} cameraPreset={null} />
+          <div className="w-full max-w-[660px]">
+            <Wood3DViewport
+              pieces={placedPieces}
+              cameraPreset={null}
+              targetPoly={currentChallenge.targetPoly}
+              hintLines={currentChallenge.hintLines}
+              showHint={showHint}
+            />
           </div>
         )}
 
         {/* ==================== PIECE MANIPULATION BAR ==================== */}
-        <div className="w-full max-w-[580px] mt-2.5 px-3 py-2 rounded-2xl bg-white border border-[#E6DFD3] flex flex-wrap items-center justify-between gap-2">
+        <div className="w-full max-w-[660px] mt-2.5 px-3 py-2 rounded-2xl bg-white border border-[#E6DFD3] flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-[#6B5B4E] min-w-0 truncate">
             {selectedPiece ? (
               <span>
                 <strong className="text-[#2D2118]">{PIECE_DEFS[selectedPiece.type].shortName}</strong>
                 <span className="font-mono tabular-nums ml-1.5">
-                  {PIECE_DEFS[selectedPiece.type].volume}u
+                  {PIECE_DEFS[selectedPiece.type].volume === 0.5
+                    ? '半个单位'
+                    : `${PIECE_DEFS[selectedPiece.type].volume} 个单位`}
                 </span>
               </span>
             ) : (
@@ -1501,7 +1596,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
                     {def.shortName}
                   </span>
                   <span className="text-[10px] font-mono tabular-nums text-[#6B5B4E]">
-                    {limitByKit ? `余 ${remain}/${total}` : `${def.volume}u`}
+                    {limitByKit ? `余 ${remain}/${total}` : def.volume === 0.5 ? '半单位' : `${def.volume} 单位`}
                   </span>
                 </button>
               );
@@ -1511,8 +1606,8 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
       </div>
 
       {/* ==================== DESKTOP RIGHT COLUMN: FIXED-HEIGHT INTERNAL SCROLL SIDEBAR ==================== */}
-      <aside className="hidden lg:flex lg:flex-col lg:col-span-3 lg:h-full lg:min-h-0 border-l border-[#EAE3D7] bg-[#FCFAF7]">
-        <div className="flex-1 min-h-0 overflow-y-auto p-4">{renderAuxiliaryContent()}</div>
+      <aside className="hidden lg:flex lg:flex-col lg:h-full lg:min-h-0 border-l border-[#EAE3D7] bg-[#FCFAF7]">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5">{renderAuxiliaryContent()}</div>
       </aside>
 
       {/* ==================== MOBILE SLIDE-UP DRAWER FOR AUXILIARY INFO ==================== */}
@@ -1527,7 +1622,7 @@ export const BlockChallengeBoard: React.FC<BlockChallengeBoardProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-[#2D2118]">教学指导 · 1:1 打印与数感洞察</h3>
                 <p className="text-[11px] text-[#6B5B4E] mt-0.5">
-                  当前关卡：{currentChallenge.title}（{currentChallenge.targetArea}u）
+                  当前关卡：{currentChallenge.title}（{currentChallenge.targetArea} 个单位）
                 </p>
               </div>
               <button

@@ -11,8 +11,8 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
       dim: '2D',
       title: '2×方 = 1×长条',
       subtitle: '2 个 3cm 立方体 = 3×3×6 长方体',
-      toast: '2D 演示：2 个 3cm 立方体并排 = 1 根 2u 长方体（6cm）；再加 1 颗 = 3u（9cm）',
-      parentPrompt: '指着上下两排问孩子：“上面一根 2u 长条，下面两颗小方块，它们两头是不是刚好齐平？”',
+      toast: '2D 演示：2 个 3cm 立方体并排 = 1 根 2 单位长方体（6cm）；再加 1 颗 = 3 单位（9cm）',
+      parentPrompt: '指着上下两排问孩子：“上面一根 2 单位长条，下面两颗小方块，它们两头是不是刚好齐平？”',
       pieces: [
         { type: 'bar_2u', x: 1, y: 1, rot: 0, z: 0 },
         { type: 'cube_1u', x: 1, y: 2, rot: 0, z: 0 },
@@ -42,9 +42,9 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd34_cyl_cube',
       dim: '3D',
-      title: '圆柱与立方体等高对比',
-      subtitle: '3D 对比 Ø3×3 圆柱与 3×3×3 立方体',
-      toast: '3D 演示：1u 圆柱与 1u 立方体一样高（3cm），但圆柱拥有光滑曲面会滚动',
+      title: '圆柱与方块等高对比',
+      subtitle: '3D 对比 1 单位圆柱与 1 单位方块',
+      toast: '3D 演示：1 单位圆柱与 1 单位方块一样高（3cm），但圆柱拥有光滑曲面会滚动',
       parentPrompt: '转动 3D 视角让孩子观察：“它们站起来一样高，可从上面看一个是圆圆的，一个是方方的！”',
       cam: { theta: 0.58, phi: 1.05, radius: 10.2 },
       pieces: [
@@ -60,7 +60,7 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
       dim: '3D',
       title: '立体双倍增高（2 层）',
       subtitle: '3D 视角感受“同样底座、高度翻倍”',
-      toast: '3D 立体演示：左侧 1 层 4u 底座，右侧叠加 2 层共 8u，可拖拽旋转观察',
+      toast: '3D 立体演示：左侧 1 层 4 单位底座，右侧叠加 2 层共 8 单位，可拖拽旋转观察',
       parentPrompt: '用手指划动旋转 3D 木盒，让孩子从侧面看：“底座一模一样，叠到 2 层高，体积就变成了 2 倍！”',
       cam: { theta: 0.65, phi: 1.02, radius: 10.5 },
       pieces: [
@@ -77,10 +77,10 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd46_cyl_double',
       dim: '3D',
-      title: '2×1u 圆柱 = 1×2u 圆柱',
-      subtitle: '3D 对比 Ø3×6 长圆柱与 2u 长方体等长',
-      toast: '3D 立体演示：2u 长圆柱（6cm）与 2u 长方体、2 颗 1u 圆柱并排长度完全一致',
-      parentPrompt: '旋转 3D 视角看看三排 6cm 长度：“不管圆的还是方的，都是 2 个 3cm 模数长！”',
+      title: '2 个 1 单位圆柱 = 1 个 2 单位长圆柱',
+      subtitle: '3D 对比 2 单位长圆柱与 2 单位长条等长',
+      toast: '3D 立体演示：2 单位长圆柱（6cm）与 2 单位长条、2 个 1 单位圆柱并排长度完全一致',
+      parentPrompt: '旋转 3D 视角看看三排 6cm 长度：“不管圆的还是方的，都是 2 个单位长！”',
       cam: { theta: 0.55, phi: 1.08, radius: 10.2 },
       pieces: [
         { type: 'cyl_2u', x: 2, y: 1, rot: 0, z: 0 },
@@ -92,9 +92,9 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd46_wedge',
       dim: '2D',
-      title: '2×楔形 = 2u 长方体',
-      subtitle: '斜切楔形拼长方体与轴对称大三角',
-      toast: '2D 演示：2 个 2u 斜切楔形既能复原 3×6 长方体，也能背靠背拼成宽阔大三角',
+      title: '2 块斜切块 = 2 单位长条',
+      subtitle: '1 单位斜切块拼长条与对称大三角',
+      toast: '2D 演示：2 块 1 单位斜切块既能拼成 2 单位长条，也能背靠背拼成大三角',
       parentPrompt: '问孩子：“左边长方体和右边尖三角都是用同样 2 块楔形拼出来的，谁的面积更大？”',
       pieces: [
         { type: 'bar_2u', x: 1, y: 1, rot: 0, z: 0 },
@@ -108,7 +108,7 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
       id: 'd46_3d_half_height',
       dim: '3D',
       title: '高度减半：2 薄片 = 1 方',
-      subtitle: '3D 侧视对比 1.5cm 胡桃木薄片与 3cm 立方体',
+      subtitle: '3D 侧视对比 1.5cm 半单位薄片与 3cm 立方体',
       toast: '3D 立体演示：左侧 2 片 1.5cm 薄片叠放 = 中间 1 块 3cm 立方体',
       parentPrompt: '转到低角度平视，让孩子一眼看清两片 1.5cm 薄片叠起来刚好和一颗 3cm 立方体一样高。',
       cam: { theta: 0.25, phi: 1.28, radius: 9.2 },
@@ -125,9 +125,9 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd46_3d_bigcube',
       dim: '3D',
-      title: '立体 8u 大正方体',
-      subtitle: '2×2×2u = 4 根 2u 长条 = 8 颗 1u 方块',
-      toast: '3D 立体演示：左为 4 根 2u 长条叠成 2×2×2 立方体，右为 8 颗 1u 立方体同等拼合',
+      title: '立体 8 单位大方块',
+      subtitle: '2×2×2 = 4 根 2 单位长条 = 8 块 1 单位方块',
+      toast: '3D 立体演示：左为 4 根 2 单位长条叠成大方块，右为 8 块 1 单位方块同等拼合',
       parentPrompt: '带孩子一起数一数右边的大立方体：“第一层有 4 颗，第二层也有 4 颗，合起来是 8 颗！”',
       cam: { theta: 0.62, phi: 0.98, radius: 10.8 },
       pieces: [
@@ -150,9 +150,9 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd57_make6',
       dim: '2D',
-      title: '6u（18cm）等式阶梯',
+      title: '6 单位（18cm）等式阶梯',
       subtitle: '6 = 3+3 = 3+2+1 = 2+2+2 = 3+2+0.5+0.5',
-      toast: '2D 演示：以两根 3u（9cm）为标杆，直观建立 6 的多解拆分与等量代换思维',
+      toast: '2D 演示：以两根 3 单位（9cm）为标杆，直观建立 6 的多解拆分与等量代换思维',
       parentPrompt: '让孩子从上往下把每一排读成一道算式，感受同一个得数 6 可以有这么多种组合。',
       pieces: [
         { type: 'bar_3u', x: 1, y: 1, rot: 0, z: 0 },
@@ -173,10 +173,10 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd57_fraction_wall',
       dim: '2D',
-      title: '3u 与 6u 分数比例墙',
-      subtitle: '1 整根 3u = 3 × 1u（1/3）；6u = 2×3u = 3×2u',
-      toast: '2D 演示：对比 3u、2u、1u 与 0.5u 三角柱之间的倍数与分数关系',
-      parentPrompt: '指着比例墙问：“3 颗 1u 方块正好等于 1 根 3u 长条，那 1 颗方块是 3u 长条的几分之几？”',
+      title: '3 单位与 6 单位分数比例墙',
+      subtitle: '1 整根 3 单位 = 3 × 1 单位（1/3）；6 单位 = 2×3 格 = 3×2 格',
+      toast: '2D 演示：对比 3 单位、2 单位、1 单位与 半单位三角柱之间的倍数与分数关系',
+      parentPrompt: '指着比例墙问：“3 颗 1 单位方块正好等于 1 根 3 单位长条，那 1 颗方块是 3 单位长条的几分之几？”',
       pieces: [
         { type: 'bar_3u', x: 1, y: 1, rot: 0, z: 0 },
         { type: 'bar_3u', x: 4, y: 1, rot: 0, z: 0 },
@@ -194,10 +194,10 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd57_3d_stairs',
       dim: '3D',
-      title: '立体阶梯守恒 1+2+3=6u',
+      title: '立体阶梯守恒 1+2+3=6 单位',
       subtitle: '3D 三层阶梯体积 = 3×2 平铺体积',
-      toast: '3D 立体演示：左为 3+2+1=6u 三层立体阶梯，右为 3×2=6u 平铺体积守恒',
-      parentPrompt: '让孩子观察两边虽然高矮不同，但用的积木总量完全相等，都是 6u。',
+      toast: '3D 立体演示：左为 3+2+1=6 单位三层立体阶梯，右为 3×2=6 单位平铺体积守恒',
+      parentPrompt: '让孩子观察两边虽然高矮不同，但用的积木总量完全相等，都是 6 单位。',
       cam: { theta: 0.72, phi: 0.96, radius: 10.6 },
       pieces: [
         { type: 'bar_3u', x: 1, y: 2, rot: 0, z: 0 },
@@ -210,10 +210,10 @@ export const DEMOS_BY_AGE: Record<AgeGroup, DemoPreset[]> = {
     {
       id: 'd57_3d_bridge',
       dim: '3D',
-      title: '立体圆柱门廊（7u）',
-      subtitle: '3D 对称建构：双层圆柱柱墩 + 3u 樱桃木横梁',
-      toast: '3D 立体演示：左右对称 1u 圆柱双层立柱托起 3u 横梁，感受跨度与结构平衡',
-      parentPrompt: '问孩子：“左右两根柱子各叠了 2 个 1u 圆柱，顶上横梁是 3u，整座拱门一共是多少 u？”',
+      title: '立体圆柱门廊（7 单位）',
+      subtitle: '3D 对称建构：双层圆柱柱墩 + 3 单位原木横梁',
+      toast: '3D 立体演示：左右对称 1 单位圆柱双层立柱托起 3 单位横梁，感受跨度与结构平衡',
+      parentPrompt: '问孩子：“左右两根柱子各叠了 2 个 1 单位圆柱，顶上横梁是 3 单位，整座拱门一共是多少个单位？”',
       cam: { theta: 0.38, phi: 1.12, radius: 10.2 },
       pieces: [
         { type: 'cyl_1u', x: 2, y: 2, rot: 0, z: 0 },
