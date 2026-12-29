@@ -61,7 +61,7 @@ export default function App() {
   // Dynamic backend config & structured question bank (defaults keep shop hidden & 48 built-in questions ready)
   const [shopConfig, setShopConfig] = useState<ShopConfig>(() => createDefaultShopConfig());
   const [questions, setQuestions] = useState<StructuredQuestion[]>(() => BUILTIN_QUESTIONS);
-  const [adminInitialized, setAdminInitialized] = useState<boolean>(false);
+  const [adminInitialized, setAdminInitialized] = useState<boolean | null>(null);
   const [storageBackend, setStorageBackend] = useState<'cloudflare_d1' | 'local_server'>('local_server');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
@@ -623,6 +623,7 @@ export default function App() {
             adminInitialized={adminInitialized}
             storageBackend={storageBackend}
             onAuthChange={handleAuthChange}
+            onAdminInitializedChange={setAdminInitialized}
             onShopConfigUpdated={setShopConfig}
             onQuestionsUpdated={(next) => setQuestions(sanitizeQuestionList(next))}
             onRestoreProgress={handleRestoreProgress}

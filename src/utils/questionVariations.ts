@@ -673,6 +673,25 @@ export function applyQuestionVariation(
               ? `左边 ${lc} 块比右边 ${rc} 块更多，选「左边更大」吧！`
               : `右边 ${rc} 块比左边 ${lc} 块更多，选「右边更大」吧！`,
           ];
+      next.feedback = stacked
+        ? {
+            success:
+              ans === 'equal'
+                ? `判断真准！上下两排都是 ${lc} 块，刚好一样长！`
+                : ans === 'left'
+                ? `眼睛真亮！上排 ${lc} 块比下排 ${rc} 块更长！`
+                : `眼睛真亮！下排 ${rc} 块比上排 ${lc} 块更长！`,
+            invalid: '把上下两排紧贴左侧起跑线对齐，再比比哪一排更长哦。',
+          }
+        : {
+            success:
+              ans === 'equal'
+                ? `数得真准！左右两盘都是 ${lc} 块，一样多！`
+                : ans === 'left'
+                ? `答对啦！左盘 ${lc} 块比右盘 ${rc} 块更多！`
+                : `答对啦！右盘 ${rc} 块比左盘 ${lc} 块更多！`,
+            invalid: '再一对一比一比左右两盘里的积木数量哦。',
+          };
       return next;
     }
 
@@ -688,6 +707,9 @@ export function applyQuestionVariation(
     const ans = Math.abs(lv - rv) < 0.01 ? 'equal' : lv > rv ? 'left' : 'right';
     next.initial_state = { ...st, leftPieces, rightPieces };
     next.success_rule = { type: 'exact_choice', answer: ans };
+    next.story = stacked
+      ? '上下两排各用几块积木首尾接成了一条小路。'
+      : '左右两个盘子里各摆着一组不同形状的原木积木。';
     next.hint_levels = stacked
       ? [
           '把上下两排的积木各自首尾相接，分别算算一共有几格长。',
@@ -707,6 +729,25 @@ export function applyQuestionVariation(
             ? `左盘折合 ${lv} 格，右盘折合 ${rv} 格，左边更大！`
             : `左盘折合 ${lv} 格，右盘折合 ${rv} 格，右边更大！`,
         ];
+    next.feedback = stacked
+      ? {
+          success:
+            ans === 'equal'
+              ? `太棒啦！上下两排拼起来都是 ${lv} 个单位长，一样长！`
+              : ans === 'left'
+              ? `真厉害！上排一共 ${lv} 个单位长，比下排的 ${rv} 个单位更长！`
+              : `真厉害！下排一共 ${rv} 个单位长，比上排的 ${lv} 个单位更长！`,
+          invalid: '再把长条换算成 1 单位方块，合起来比一比两排总长度哦。',
+        }
+      : {
+          success:
+            ans === 'equal'
+              ? `判断超准！两盘合起来都是 ${lv} 个单位，一样大！`
+              : ans === 'left'
+              ? `判断超准！左盘一共 ${lv} 个单位，比右盘的 ${rv} 个单位更大！`
+              : `判断超准！右盘一共 ${rv} 个单位，比左盘的 ${lv} 个单位更大！`,
+          invalid: '不要只数积木块数，试试按每块的长度合起来再比较哦。',
+        };
     return next;
   }
 
@@ -726,6 +767,15 @@ export function applyQuestionVariation(
         ? `上排 ${tc} 块比下排 ${bc} 块多，虽然上排看着短但数量更多！`
         : `下排 ${bc} 块确实比上排 ${tc} 块更多！`,
     ];
+    next.feedback = {
+      success:
+        ans === 'same'
+          ? `数量守恒满分！两排都是 ${tc} 块，拉宽不会改变数量！`
+          : ans === 'top'
+          ? `不被视觉迷惑！上排 ${tc} 块比下排 ${bc} 块更多！`
+          : `数得真仔细！下排 ${bc} 块比上排 ${tc} 块更多！`,
+      invalid: '不要只看队伍长短，请分别把上下两排一块一块数清楚哦。',
+    };
     return next;
   }
 
@@ -733,12 +783,17 @@ export function applyQuestionVariation(
     const tc = clamp(Number(params.targetCount), bounds.countMin, bounds.countMax);
     next.initial_state = { ...st, targetCount: tc, maxCount: Math.max(tc + 3, 6) };
     next.success_rule = { type: 'exact_count', answer: tc };
+    next.story = `抱抱羊准备在托盘里装好 ${tc} 块小积木。`;
     next.instruction = `往托盘里放入正好 ${tc} 块小积木。`;
     next.hint_levels = [
       '放一块、数一个数，做到手口一致不跳数。',
       `数到 ${tc} 就要停手，如果多放了可以点「拿走 1 块」。`,
       `托盘里凑够 ${tc} 块积木就刚好完成任务啦！`,
     ];
+    next.feedback = {
+      success: `太棒啦！不多不少，托盘里正好放了 ${tc} 块小积木！`,
+      invalid: `再从头点着数一数，托盘里一共需要正好 ${tc} 块小积木哦。`,
+    };
     return next;
   }
 
@@ -767,6 +822,10 @@ export function applyQuestionVariation(
       '每次从左篮搬 1 块到右篮，就会变成一种全新的分法！',
       `只要两篮合起来一直是 ${total} 块且每篮不少于 ${minPer} 块，就都是正确分法！`,
     ];
+    next.feedback = {
+      success: `真厉害！你成功找到了 ${total} 的 ${req} 种不同分法！`,
+      invalid: `记得两个篮子合起来必须是 ${total} 块，且每篮至少放 ${minPer} 块，再试试新的分法吧。`,
+    };
     return next;
   }
 
@@ -787,6 +846,10 @@ export function applyQuestionVariation(
       `从 ${start} 接着往后数，每添 1 块就数一个数，直到数到 ${target}。`,
       `${start} 块再添上 ${need} 块，正好凑齐 ${target} 块！`,
     ];
+    next.feedback = {
+      success: `算得真准！${start} 块再添上 ${need} 块，刚好凑齐 ${target} 块！`,
+      invalid: `托盘里原来已有 ${start} 块，数一数还要再添几块才能到 ${target} 块哦。`,
+    };
     return next;
   }
 
@@ -812,6 +875,10 @@ export function applyQuestionVariation(
       '每搬过去 1 块，两边的差距就会一下子缩小 2 块哦！',
       `一共搬过去 ${moves} 块后，两边就都是 ${targetEach} 块一样多啦！`,
     ];
+    next.feedback = {
+      success: `移多补少成功！现在左右两篮都是 ${targetEach} 块，完全平衡啦！`,
+      invalid: '两边的数量还不一样多，试试从多的那一篮再搬 1 块过去看看。',
+    };
     return next;
   }
 
@@ -847,6 +914,15 @@ export function applyQuestionVariation(
         ? `变化后左 ${finalL} 块、右 ${finalR} 块，所以左边会更多！`
         : `变化后左 ${finalL} 块、右 ${finalR} 块，所以右边会更多！`,
     ];
+    next.feedback = {
+      success:
+        ans === 'equal'
+          ? `预测太准啦！变化后两边都是 ${finalL} 块，刚好一样多！`
+          : ans === 'left'
+          ? `预测太准啦！变化后左 ${finalL} 块、右 ${finalR} 块，左边更多！`
+          : `预测太准啦！变化后左 ${finalL} 块、右 ${finalR} 块，右边更多！`,
+      invalid: `先算算${sideLabel}${actLabel}后会变成几块，再和另一边比较哦。`,
+    };
     return next;
   }
 
@@ -863,12 +939,17 @@ export function applyQuestionVariation(
     const nr = clamp(ref.r + dir.dr, 0, rows - 1);
     const nc = clamp(ref.c + dir.dc, 0, cols - 1);
     next.success_rule = { type: 'target_cell', row: nr, col: nc };
+    next.story = `方格盘里已经放好了${ref.label}作为方向参照。`;
     next.instruction = `把积木放到${ref.label}的「${dir.text}」紧挨着的格子里。`;
     next.hint_levels = [
       `先用小手指找到画面里的${ref.label}。`,
       `从${ref.label}出发，往「${dir.text}」方向找紧邻的那一格。`,
       `点一下${ref.label}「${dir.text}」的格子放上积木就可以啦！`,
     ];
+    next.feedback = {
+      success: `方向感真棒！积木稳稳放在了${ref.label}的「${dir.text}」！`,
+      invalid: `再确认一下方向：要找紧挨着${ref.label}「${dir.text}」的那一格哦。`,
+    };
     return next;
   }
 
@@ -889,7 +970,56 @@ export function applyQuestionVariation(
       );
     }
     next.initial_state = { ...st, heights, ask };
-    next.instruction = `从「${VIEW_LABELS[ask]}」看过去，看到的图形是哪一幅？`;
+
+    if (ask === 'topview') {
+      next.story = '一只小鸟飞到积木塔正上方往下看。';
+      next.instruction = '小鸟从正上方看到的俯视图是哪一幅？';
+      next.hint_levels = [
+        '先看底座的珊瑚红前缘，俯视图的下边对应着正前方。',
+        '从正上方往下看只看每个底盘格子有没有积木，不管叠了几层高。',
+        '把有积木的格子和空着的格子一一对应起来，就能找出正确俯视图！',
+      ];
+      next.feedback = {
+        success: '方向感满分！快点上方 3D 核对器的「小鸟俯视」亲自验证吧！',
+        invalid: '先找到珊瑚红前缘对应的下排位置，再逐格核对哪几格有积木哦。',
+      };
+    } else if (ask === 'frontview') {
+      next.story = '小羊站在积木塔正前方（珊瑚红边）平视这座塔。';
+      next.instruction = '小羊从正前方平视看到的视图是哪一幅？';
+      next.hint_levels = [
+        '先把珊瑚红前缘正对着自己，从左到右一列一列看高度。',
+        '同一列里，只要后面有更高的积木，就会从前面露出来哦。',
+        '数清每一列最高有几层，就能选出正确的正面平视图！',
+      ];
+      next.feedback = {
+        success: '空间感超棒！快点上方 3D 核对器的「正面平视」亲自验证吧！',
+        invalid: '正对着珊瑚红前缘，分别数一数每一列最高能看到几层积木哦。',
+      };
+    } else if (ask === 'leftview') {
+      next.story = '小羊走到积木塔的左侧平视这座塔。';
+      next.instruction = '小羊从左侧看到的视图是哪一幅？';
+      next.hint_levels = [
+        '把自己想象成站在左边的小羊，此时珊瑚红前缘在你的右手边。',
+        '分别看左手边（后排）和右手边（前排）各自最高有几层。',
+        '把左右两列的最高层数对照选项，就能选出正确的左侧平视图！',
+      ];
+      next.feedback = {
+        success: '空间感超强！快点上方 3D 核对器的「左侧平视」验证你的大脑想象吧！',
+        invalid: '先确认珊瑚红前缘在你的右手边，再看看左右两列各最高有几层哦。',
+      };
+    } else {
+      next.story = '小羊走到积木塔的右侧平视这座塔。';
+      next.instruction = '小羊从右侧看到的视图是哪一幅？';
+      next.hint_levels = [
+        '把自己想象成站在右边的小羊，此时珊瑚红前缘在你的左手边。',
+        '分别看左手边（前排）和右手边（后排）各自最高有几层。',
+        '把左右两列的最高层数对照选项，就能选出正确的右侧平视图！',
+      ];
+      next.feedback = {
+        success: '空间感超强！快点上方 3D 核对器的「右侧平视」验证你的大脑想象吧！',
+        invalid: '先确认珊瑚红前缘在你的左手边，再看看左右两列各最高有几层哦。',
+      };
+    }
     return next;
   }
 
@@ -916,11 +1046,17 @@ export function applyQuestionVariation(
       choices: buildUniqueChoices(total, 2, 16),
     };
     next.success_rule = { type: 'exact_number', answer: total };
+    next.story = '小羊用 1 单位小方块搭出了一座立体小塔。';
+    next.instruction = '数一数，这座立体积木塔一共用了几块小方块？';
     next.hint_levels = [
       '不要忘了藏在高层积木底下的支撑积木哦！',
       '一层一层数：先数紧贴底板的最底层，再数第二层、第三层。',
       `把每一层加起来，这座积木塔一共用了 ${total} 块 1 单位方块！`,
     ];
+    next.feedback = {
+      success: `数得太准啦！一共用了 ${total} 块小方块，可以点上方 3D 核对器转一圈看看藏起来的支撑块！`,
+      invalid: '小心别漏掉被挡在底下的支撑积木，试试按楼层一层一层数清楚哦。',
+    };
     return next;
   }
 
@@ -950,6 +1086,10 @@ export function applyQuestionVariation(
       `这排积木是按「${rule}」一组一组循环重复的哦。`,
       `按节奏数到第 ${blankIdx + 1} 格，应该放「${PIECE_DEFS[answer].shortName}」！`,
     ];
+    next.feedback = {
+      success: `规律小侦探！按「${rule}」循环，第 ${blankIdx + 1} 格正好放「${PIECE_DEFS[answer].shortName}」！`,
+      invalid: '从左到右大声念出形状节奏，再听听空位里该接哪一块哦。',
+    };
     return next;
   }
 
@@ -977,6 +1117,10 @@ export function applyQuestionVariation(
       '一块接一块往右排，直到刚好对齐右边的红色虚线。',
       `刚好排进 ${answer} 块「${PIECE_DEFS[unitPiece].shortName}」就与终点线严丝合缝啦！`,
     ];
+    next.feedback = {
+      success: `量得真准！这件${objectName}刚好有 ${answer} 块「${PIECE_DEFS[unitPiece].shortName}」那么长！`,
+      invalid: '确保积木首尾紧贴、对齐起点线和终点线，再数数一共放了几块哦。',
+    };
     return next;
   }
 
@@ -993,12 +1137,17 @@ export function applyQuestionVariation(
       choices: buildUniqueChoices(nextAns, 1, 16),
     };
     next.success_rule = { type: 'exact_number', answer: nextAns };
+    next.story = '观察上面的天平平衡线索，推算下面天平的等量关系。';
     next.instruction = `${qty} 块「${PIECE_DEFS[baseLeft[0]].shortName}」等于几块右边的积木？`;
     next.hint_levels = [
       `先看上面线索，1 块「${PIECE_DEFS[baseLeft[0]].shortName}」能换几块？`,
       `现在左盘摆了 ${qty} 块，把每块换出的数量合在一起数一数。`,
       `每一块换 ${unitPerPiece} 块，${qty} 块一共可以换出 ${nextAns} 块！`,
     ];
+    next.feedback = {
+      success: `推理小能手！${qty} 块「${PIECE_DEFS[baseLeft[0]].shortName}」正好可以换出 ${nextAns} 块！`,
+      invalid: '先看清上方线索里 1 块能换几块，再把多块合起来算哦。',
+    };
     return next;
   }
 

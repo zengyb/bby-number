@@ -70,9 +70,10 @@ interface ParentCenterViewProps {
   questionMastery: Record<string, QuestionMasteryRecord>;
   localProgress: LocalAppProgress;
   authUser: AuthUser | null;
-  adminInitialized: boolean;
+  adminInitialized: boolean | null;
   storageBackend: 'cloudflare_d1' | 'local_server';
   onAuthChange: (user: AuthUser | null, adminNowInitialized?: boolean) => void;
+  onAdminInitializedChange: (initialized: boolean) => void;
   onShopConfigUpdated: (nextConfig: ShopConfig) => void;
   onQuestionsUpdated: (enabledQuestions: StructuredQuestion[]) => void;
   onRestoreProgress: (nextProgress: LocalAppProgress) => void;
@@ -127,6 +128,7 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
   adminInitialized,
   storageBackend,
   onAuthChange,
+  onAdminInitializedChange,
   onShopConfigUpdated,
   onQuestionsUpdated,
   onRestoreProgress,
@@ -318,6 +320,7 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
           shopConfig={shopConfig}
           localProgress={localProgress}
           onAuthChange={onAuthChange}
+          onAdminInitializedChange={onAdminInitializedChange}
           onShopConfigUpdated={onShopConfigUpdated}
           onQuestionsUpdated={onQuestionsUpdated}
           onRestoreProgress={onRestoreProgress}

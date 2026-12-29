@@ -5,7 +5,7 @@ import type { StructuredQuestion } from '../types/moduwood';
  * so persisted stores (local JSON & Cloudflare D1) automatically refresh built-in questions
  * while preserving each question's `enabled` toggle and all admin-created custom questions.
  */
-export const BUILTIN_QUESTION_SEED_VERSION = '2026-12-28-pine-clean-v2';
+export const BUILTIN_QUESTION_SEED_VERSION = '2026-12-29-auth-3d-vary-v3';
 
 /**
  * Clean legacy engineer unit abbreviations (`1u`, `2u`, `3u`, `0.5u`, `当量`) from user-facing copy

@@ -33,6 +33,7 @@ interface D1PreparedStatement {
 
 interface D1Database {
   prepare(query: string): D1PreparedStatement;
+  batch<T = unknown>(statements: D1PreparedStatement[]): Promise<T[]>;
 }
 
 interface Env {
@@ -195,15 +196,17 @@ function sanitizeHttpUrl(raw: string): string | null {
 
 function buildCorsHeaders(request: Request, env: Env): Record<string, string> {
   const rawOrigin = (request.headers.get('Origin') || '').trim();
-  const normalizedOrigin = rawOrigin.replace(/\/+$/, '');
+  const normalizedOrigin = rawOrigin.replace(/\/+$/, '').toLowerCase();
   const allowed = (env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
     .filter(Boolean);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
   };
   if (normalizedOrigin && allowed.includes(normalizedOrigin)) {
     headers['Access-Control-Allow-Origin'] = rawOrigin;
@@ -216,10 +219,33 @@ function jsonResponse(data: unknown, status: number, headers: Record<string, str
   return new Response(JSON.stringify(data), { status, headers });
 }
 
+let isolateSeededVersion: string | null = null;
+
+async function runBatchedStatements(
+  env: Env,
+  statements: D1PreparedStatement[],
+  chunkSize = 25,
+): Promise<void> {
+  for (let i = 0; i < statements.length; i += chunkSize) {
+    const chunk = statements.slice(i, i + chunkSize);
+    if (chunk.length > 0) {
+      await env.DB.batch(chunk);
+    }
+  }
+}
+
 async function ensureSeeded(env: Env): Promise<void> {
-  const existingShop = await env.DB.prepare('SELECT key FROM app_kv WHERE key = ?')
-    .bind('shop_config')
-    .first();
+  if (isolateSeededVersion === BUILTIN_QUESTION_SEED_VERSION) {
+    return;
+  }
+
+  const [existingShop, seedVerRow] = await Promise.all([
+    env.DB.prepare('SELECT key FROM app_kv WHERE key = ?').bind('shop_config').first(),
+    env.DB.prepare('SELECT value_json FROM app_kv WHERE key = ?')
+      .bind('question_seed_version')
+      .first<{ value_json: string }>(),
+  ]);
+
   if (!existingShop) {
     const def = createDefaultShopConfig();
     await env.DB.prepare(
@@ -228,9 +254,7 @@ async function ensureSeeded(env: Env): Promise<void> {
       .bind('shop_config', JSON.stringify(def), Date.now())
       .run();
   }
-  const seedVerRow = await env.DB.prepare('SELECT value_json FROM app_kv WHERE key = ?')
-    .bind('question_seed_version')
-    .first<{ value_json: string }>();
+
   const storedSeedVer = seedVerRow ? String(seedVerRow.value_json).replace(/^"|"$/g, '') : '';
   const needsSeedRefresh = storedSeedVer !== BUILTIN_QUESTION_SEED_VERSION;
 
@@ -241,16 +265,19 @@ async function ensureSeeded(env: Env): Promise<void> {
   const existingMap = new Map(
     (existingQRows.results || []).map((r) => [r.question_id, r.enabled !== 0]),
   );
+
+  const now = Date.now();
+  const upsertStatements: D1PreparedStatement[] = [];
   for (let i = 0; i < BUILTIN_QUESTIONS.length; i++) {
     const rawQ = BUILTIN_QUESTIONS[i];
     const exists = existingMap.has(rawQ.question_id);
     if (exists && !needsSeedRefresh) continue;
     const preservedEnabled = exists ? existingMap.get(rawQ.question_id)! : rawQ.enabled !== false;
     const q = sanitizeStructuredQuestion({ ...rawQ, enabled: preservedEnabled });
-    await env.DB.prepare(
-      'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(question_id) DO UPDATE SET module_id = excluded.module_id, stage = excluded.stage, difficulty = excluded.difficulty, knowledge_id = excluded.knowledge_id, sort_order = excluded.sort_order, payload_json = excluded.payload_json, updated_at = excluded.updated_at',
-    )
-      .bind(
+    upsertStatements.push(
+      env.DB.prepare(
+        'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(question_id) DO UPDATE SET module_id = excluded.module_id, stage = excluded.stage, difficulty = excluded.difficulty, knowledge_id = excluded.knowledge_id, sort_order = excluded.sort_order, payload_json = excluded.payload_json, updated_at = excluded.updated_at',
+      ).bind(
         q.question_id,
         q.module_id,
         q.stage,
@@ -259,10 +286,15 @@ async function ensureSeeded(env: Env): Promise<void> {
         q.enabled ? 1 : 0,
         i,
         JSON.stringify(q),
-        Date.now(),
-      )
-      .run();
+        now,
+      ),
+    );
   }
+
+  if (upsertStatements.length > 0) {
+    await runBatchedStatements(env, upsertStatements);
+  }
+
   if (needsSeedRefresh) {
     await env.DB.prepare(
       'INSERT INTO app_kv (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
@@ -270,6 +302,8 @@ async function ensureSeeded(env: Env): Promise<void> {
       .bind('question_seed_version', JSON.stringify(BUILTIN_QUESTION_SEED_VERSION), Date.now())
       .run();
   }
+
+  isolateSeededVersion = BUILTIN_QUESTION_SEED_VERSION;
 }
 
 async function listAllQuestions(env: Env): Promise<StructuredQuestion[]> {
@@ -303,37 +337,38 @@ export default {
         return jsonResponse({ error: '服务端未绑定 D1 数据库 (DB)' }, 500, cors);
       }
 
-      await ensureSeeded(env);
-
       const url = new URL(request.url);
       const pathname = url.pathname;
-    const authHeader = request.headers.get('Authorization') || '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const currentUser = bearer ? await verifyToken(bearer, secret) : null;
+      const authHeader = request.headers.get('Authorization') || '';
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const currentUser = bearer ? await verifyToken(bearer, secret) : null;
 
-    const envPasscodeActive = Boolean((env.ADMIN_PASSCODE || '').trim());
-    const adminRow = await env.DB.prepare('SELECT id FROM users WHERE role = ? LIMIT 1')
-      .bind('admin')
-      .first();
-    const adminInitialized = envPasscodeActive || Boolean(adminRow);
+      const envPasscodeActive = Boolean((env.ADMIN_PASSCODE || '').trim());
+      const adminRow = envPasscodeActive
+        ? null
+        : await env.DB.prepare('SELECT id FROM users WHERE role = ? LIMIT 1')
+            .bind('admin')
+            .first();
+      const adminInitialized = envPasscodeActive || Boolean(adminRow);
 
-    // Public bootstrap
-    if (request.method === 'GET' && pathname === '/api/bootstrap') {
-      const [shopConfig, allQuestions] = await Promise.all([
-        getShopConfig(env),
-        listAllQuestions(env),
-      ]);
-      return jsonResponse(
-        {
-          shopConfig,
-          questions: allQuestions.filter((q) => q.enabled !== false),
-          adminInitialized,
-          storageBackend: 'cloudflare_d1',
-        },
-        200,
-        cors,
-      );
-    }
+      // Public bootstrap (seeds questions/shop only on bootstrap & admin routes, never blocking auth routes)
+      if (request.method === 'GET' && pathname === '/api/bootstrap') {
+        await ensureSeeded(env);
+        const [shopConfig, allQuestions] = await Promise.all([
+          getShopConfig(env),
+          listAllQuestions(env),
+        ]);
+        return jsonResponse(
+          {
+            shopConfig,
+            questions: allQuestions.filter((q) => q.enabled !== false),
+            adminInitialized,
+            storageBackend: 'cloudflare_d1',
+          },
+          200,
+          cors,
+        );
+      }
 
     if (request.method === 'GET' && pathname === '/api/auth/status') {
       return jsonResponse(
@@ -473,6 +508,7 @@ export default {
       if (!currentUser || currentUser.role !== 'admin') {
         return jsonResponse({ error: '需要管理员权限' }, 403, cors);
       }
+      await ensureSeeded(env);
 
       if (request.method === 'PUT' && pathname === '/api/admin/shop-config') {
         const body = (await request.json().catch(() => ({}))) as { shopConfig?: ShopConfig };
@@ -565,24 +601,23 @@ export default {
         if (body.mode === 'replace') {
           await env.DB.prepare('DELETE FROM questions').run();
         }
-        for (let i = 0; i < validated.length; i++) {
-          const q = validated[i];
-          await env.DB.prepare(
+        const importNow = Date.now();
+        const importStmts = validated.map((q, i) =>
+          env.DB.prepare(
             'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(question_id) DO UPDATE SET module_id = excluded.module_id, stage = excluded.stage, difficulty = excluded.difficulty, knowledge_id = excluded.knowledge_id, enabled = excluded.enabled, payload_json = excluded.payload_json, updated_at = excluded.updated_at',
-          )
-            .bind(
-              q.question_id,
-              q.module_id,
-              q.stage,
-              q.difficulty,
-              q.knowledge_id,
-              q.enabled ? 1 : 0,
-              i,
-              JSON.stringify(q),
-              Date.now(),
-            )
-            .run();
-        }
+          ).bind(
+            q.question_id,
+            q.module_id,
+            q.stage,
+            q.difficulty,
+            q.knowledge_id,
+            q.enabled ? 1 : 0,
+            i,
+            JSON.stringify(q),
+            importNow,
+          ),
+        );
+        await runBatchedStatements(env, importStmts);
         return jsonResponse(
           { questions: await listAllQuestions(env), importedCount: validated.length },
           200,
@@ -592,24 +627,24 @@ export default {
 
       if (request.method === 'POST' && pathname === '/api/admin/questions/reset') {
         await env.DB.prepare('DELETE FROM questions').run();
-        for (let i = 0; i < BUILTIN_QUESTIONS.length; i++) {
-          const q = BUILTIN_QUESTIONS[i];
-          await env.DB.prepare(
+        const resetNow = Date.now();
+        const resetStmts = BUILTIN_QUESTIONS.map((q, i) => {
+          const cleanQ = sanitizeStructuredQuestion(q);
+          return env.DB.prepare(
             'INSERT INTO questions (question_id, module_id, stage, difficulty, knowledge_id, enabled, sort_order, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          )
-            .bind(
-              q.question_id,
-              q.module_id,
-              q.stage,
-              q.difficulty,
-              q.knowledge_id,
-              q.enabled ? 1 : 0,
-              i,
-              JSON.stringify(q),
-              Date.now(),
-            )
-            .run();
-        }
+          ).bind(
+            cleanQ.question_id,
+            cleanQ.module_id,
+            cleanQ.stage,
+            cleanQ.difficulty,
+            cleanQ.knowledge_id,
+            cleanQ.enabled ? 1 : 0,
+            i,
+            JSON.stringify(cleanQ),
+            resetNow,
+          );
+        });
+        await runBatchedStatements(env, resetStmts);
         return jsonResponse({ questions: await listAllQuestions(env) }, 200, cors);
       }
     }

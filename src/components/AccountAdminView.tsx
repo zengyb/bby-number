@@ -42,8 +42,10 @@ import {
   StructuredQuestion,
 } from '../types/moduwood';
 import {
+  ApiError,
   deleteAdminQuestion,
   fetchAdminQuestions,
+  fetchAuthStatus,
   fetchCloudProgress,
   importAdminQuestions,
   loginAccount,
@@ -60,11 +62,12 @@ import {
 
 interface AccountAdminViewProps {
   authUser: AuthUser | null;
-  adminInitialized: boolean;
+  adminInitialized: boolean | null;
   storageBackend: 'cloudflare_d1' | 'local_server';
   shopConfig: ShopConfig;
   localProgress: LocalAppProgress;
   onAuthChange: (user: AuthUser | null, adminNowInitialized?: boolean) => void;
+  onAdminInitializedChange: (initialized: boolean) => void;
   onShopConfigUpdated: (nextConfig: ShopConfig) => void;
   onQuestionsUpdated: (enabledQuestions: StructuredQuestion[]) => void;
   onRestoreProgress: (nextProgress: LocalAppProgress) => void;
@@ -129,14 +132,16 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
   shopConfig,
   localProgress,
   onAuthChange,
+  onAdminInitializedChange,
   onShopConfigUpdated,
   onQuestionsUpdated,
   onRestoreProgress,
   onNotify,
 }) => {
   /* ==================== Auth Form States ==================== */
+  // Only enter setup_admin when server has explicitly confirmed adminInitialized === false.
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'setup_admin'>(
-    adminInitialized ? 'login' : 'setup_admin',
+    adminInitialized === false ? 'setup_admin' : 'login',
   );
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -144,9 +149,40 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+  const [statusState, setStatusState] = useState<'checking' | 'ready' | 'error'>(
+    adminInitialized === null ? 'checking' : 'ready',
+  );
+  const [statusError, setStatusError] = useState('');
+
+  const verifyServerAuthStatus = React.useCallback(async () => {
+    setStatusState('checking');
+    setStatusError('');
+    try {
+      const res = await fetchAuthStatus();
+      onAdminInitializedChange(Boolean(res.adminInitialized));
+      setStatusState('ready');
+      if (res.adminInitialized) {
+        setAuthMode((prev) => (prev === 'setup_admin' ? 'login' : prev));
+      } else {
+        setAuthMode((prev) => (prev === 'register' ? prev : 'setup_admin'));
+      }
+    } catch (err) {
+      setStatusState('error');
+      setStatusError(
+        err instanceof Error ? err.message : '暂时无法连接到账号服务，请检查网络后重试',
+      );
+      setAuthMode((prev) => (prev === 'setup_admin' ? 'login' : prev));
+    }
+  }, [onAdminInitializedChange]);
 
   useEffect(() => {
-    if (adminInitialized && authMode === 'setup_admin') {
+    if (!authUser) {
+      void verifyServerAuthStatus();
+    }
+  }, [authUser, verifyServerAuthStatus]);
+
+  useEffect(() => {
+    if (adminInitialized === true && authMode === 'setup_admin') {
       setAuthMode('login');
     }
   }, [adminInitialized, authMode]);
@@ -232,7 +268,13 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
         );
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : '操作失败，请检查账号和密码');
+      if (authMode === 'setup_admin' && err instanceof ApiError && err.status === 409) {
+        onAdminInitializedChange(true);
+        setAuthMode('login');
+        setAuthError('管理员账号已由其他设备完成初始化，已为您切换为「账号登录」，请直接登录。');
+      } else {
+        setAuthError(err instanceof Error ? err.message : '操作失败，请检查账号和密码');
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -559,8 +601,22 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
             </p>
           </div>
 
+          {statusState === 'error' && statusError && (
+            <div className="p-3.5 rounded-xl bg-[#FEF3F0] border border-[#F4C4B7] text-xs text-[#A63119] space-y-2">
+              <div className="font-semibold leading-relaxed">{statusError}</div>
+              <button
+                type="button"
+                onClick={() => void verifyServerAuthStatus()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#EAB5A6] text-[#A63119] font-bold hover:bg-[#FFF8F6] transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                重新检测服务连接
+              </button>
+            </div>
+          )}
+
           <div className="inline-flex p-1 rounded-xl bg-[#ECE5D9] text-xs">
-            {!adminInitialized && (
+            {statusState === 'ready' && adminInitialized === false && (
               <button
                 type="button"
                 onClick={() => {
@@ -606,7 +662,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
             </button>
           </div>
 
-          {authMode === 'setup_admin' && !adminInitialized && (
+          {authMode === 'setup_admin' && statusState === 'ready' && adminInitialized === false && (
             <div className="p-3.5 rounded-xl bg-[#FFFBF2] border border-[#EFE0BC] text-xs text-[#6B4E1B] leading-relaxed">
               <strong>首次启用指引：</strong>
               请设置初始管理员账号与密码，设置完成后此入口将自动锁定。

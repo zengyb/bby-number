@@ -978,7 +978,7 @@ export const EXPANSION_QUESTIONS: StructuredQuestion[] = [
       '所以从左边看过去是「左高 2 层、右矮 1 层」的样子！',
     ],
     feedback: {
-      success: '空间感超强！快点下面 3D 核对器的「左侧平视」验证你的大脑想象吧！',
+      success: '空间感超强！快点上方 3D 核对器的「左侧平视」验证你的大脑想象吧！',
       invalid: '先把自己想象成蹲在左边的小羊：哪一排在你的左手边？它有几层高？',
     },
     parent_guide: {

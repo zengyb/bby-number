@@ -37,37 +37,95 @@ export function sanitizeHttpUrl(raw: string): string | null {
   }
 }
 
+export class ApiError extends Error {
+  status?: number;
+  code: 'timeout' | 'network' | 'non_json' | 'http';
+
+  constructor(
+    message: string,
+    opts: { status?: number; code: 'timeout' | 'network' | 'non_json' | 'http' },
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+  }
+}
+
+const DEFAULT_TIMEOUT_MS = 12000;
+
 async function apiRequest<T>(
   path: string,
   options: {
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
     auth?: boolean;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (options.auth && memoryAuthToken) {
     headers.Authorization = `Bearer ${memoryAuthToken}`;
   }
+
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: options.method || 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: 'no-store',
+      signal: controller.signal,
     });
-  } catch {
-    throw new Error('无法连接到服务器，请检查网络连接或稍后重试');
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('连接服务器超时，请检查当前网络后重试', { code: 'timeout' });
+    }
+    throw new ApiError('无法连接到服务器，请检查网络连接或服务端域名配置后重试', {
+      code: 'network',
+    });
+  } finally {
+    window.clearTimeout(timer);
   }
-  const data = await res.json().catch(() => ({}));
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const rawText = await res.text().catch(() => '');
+  let data: unknown = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      if (!contentType.includes('application/json')) {
+        throw new ApiError('服务接口未返回 JSON 数据，请检查线上 API 地址配置或稍后重试', {
+          status: res.status,
+          code: 'non_json',
+        });
+      }
+      throw new ApiError(`服务端返回数据格式异常 (${res.status})`, {
+        status: res.status,
+        code: 'non_json',
+      });
+    }
+  } else if (!contentType.includes('application/json') && res.ok) {
+    throw new ApiError('服务接口返回为空，请检查线上 API 路由配置', {
+      status: res.status,
+      code: 'non_json',
+    });
+  }
+
   if (!res.ok) {
     const msg =
       typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `请求失败 (${res.status})`;
-    throw new Error(msg);
+    throw new ApiError(msg, { status: res.status, code: 'http' });
   }
   return data as T;
 }
@@ -80,7 +138,7 @@ export interface BootstrapPayload {
 }
 
 export async function fetchBootstrap(): Promise<BootstrapPayload> {
-  return apiRequest<BootstrapPayload>('/api/bootstrap');
+  return apiRequest<BootstrapPayload>('/api/bootstrap', { timeoutMs: 15000 });
 }
 
 export async function fetchAuthStatus(): Promise<{
@@ -88,7 +146,7 @@ export async function fetchAuthStatus(): Promise<{
   envPasscodeActive: boolean;
   storageBackend: 'cloudflare_d1' | 'local_server';
 }> {
-  return apiRequest('/api/auth/status');
+  return apiRequest('/api/auth/status', { timeoutMs: 10000 });
 }
 
 export async function setupInitialAdmin(payload: {
@@ -96,12 +154,15 @@ export async function setupInitialAdmin(payload: {
   displayName: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/setup-admin', {
+  const res = await apiRequest<{ token?: string; user?: AuthUser }>('/api/auth/setup-admin', {
     method: 'POST',
     body: payload,
   });
+  if (!res.token || !res.user) {
+    throw new ApiError('服务端未返回有效登录凭据，请稍后重试', { code: 'non_json' });
+  }
   setMemoryAuthToken(res.token);
-  return res;
+  return { token: res.token, user: res.user };
 }
 
 export async function registerMemberAccount(payload: {
@@ -109,24 +170,30 @@ export async function registerMemberAccount(payload: {
   displayName: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/register', {
+  const res = await apiRequest<{ token?: string; user?: AuthUser }>('/api/auth/register', {
     method: 'POST',
     body: payload,
   });
+  if (!res.token || !res.user) {
+    throw new ApiError('服务端未返回有效登录凭据，请稍后重试', { code: 'non_json' });
+  }
   setMemoryAuthToken(res.token);
-  return res;
+  return { token: res.token, user: res.user };
 }
 
 export async function loginAccount(payload: {
   username: string;
   password: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+  const res = await apiRequest<{ token?: string; user?: AuthUser }>('/api/auth/login', {
     method: 'POST',
     body: payload,
   });
+  if (!res.token || !res.user) {
+    throw new ApiError('服务端未返回有效登录凭据，请稍后重试', { code: 'non_json' });
+  }
   setMemoryAuthToken(res.token);
-  return res;
+  return { token: res.token, user: res.user };
 }
 
 export async function logoutAccount(): Promise<void> {

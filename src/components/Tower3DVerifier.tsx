@@ -199,12 +199,21 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
         }
       }
 
-      // Smooth damped camera transition & free drag orbit
+      // Smooth time-based spherical orbit transition (1.6s ease-in-out) & free drag orbit
+      const ORBIT_DURATION_MS = 1600;
+      const AUTO_GLIDE_DELAY_MS = 850;
       const isoStart = getPresetCameraState('iso', dist, centerY);
       const curPos = isoStart.pos.clone();
       const curUp = isoStart.up.clone();
       const targetPos = isoStart.pos.clone();
       const targetUp = isoStart.up.clone();
+      const startUp = isoStart.up.clone();
+      const startSph = new THREE.Spherical();
+      const endSph = new THREE.Spherical();
+      const curSph = new THREE.Spherical();
+      const tmpOffset = new THREE.Vector3();
+      let deltaTheta = 0;
+      let animStartTime = 0;
       let animActive = false;
 
       // Drag spherical orbit state
@@ -219,26 +228,33 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
         renderer.render(scene, camera);
       };
 
-      const tick = () => {
-        if (disposed) return;
-        const posDiff = curPos.distanceTo(targetPos);
-        const upDiff = curUp.distanceTo(targetUp);
-        if (posDiff < 0.015 && upDiff < 0.005) {
+      const easeInOutCubic = (t: number) =>
+        t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+      const tick = (now: number) => {
+        if (disposed || !animActive) return;
+        const rawT = Math.min(1, (now - animStartTime) / ORBIT_DURATION_MS);
+        if (rawT >= 1) {
           curPos.copy(targetPos);
           curUp.copy(targetUp);
           applyCam();
           animActive = false;
           return;
         }
-        curPos.lerp(targetPos, 0.14);
-        curUp.lerp(targetUp, 0.14).normalize();
-        applyCam();
-        rafId = requestAnimationFrame(tick);
-      };
+        const eased = easeInOutCubic(rawT);
+        curSph.radius = startSph.radius + (endSph.radius - startSph.radius) * eased;
+        curSph.phi = startSph.phi + (endSph.phi - startSph.phi) * eased;
+        curSph.theta = startSph.theta + deltaTheta * eased;
+        tmpOffset.setFromSpherical(curSph);
+        curPos.copy(lookTarget).add(tmpOffset);
 
-      const startAnim = () => {
-        if (animActive || disposed) return;
-        animActive = true;
+        curUp.copy(startUp).lerp(targetUp, eased);
+        if (curUp.lengthSq() < 1e-6) {
+          curUp.set(0, 1, 0);
+        } else {
+          curUp.normalize();
+        }
+        applyCam();
         rafId = requestAnimationFrame(tick);
       };
 
@@ -246,13 +262,34 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
         const st = getPresetCameraState(preset, dist, centerY);
         targetPos.copy(st.pos);
         targetUp.copy(st.up);
+        cancelAnimationFrame(rafId);
         if (instant) {
+          animActive = false;
           curPos.copy(st.pos);
           curUp.copy(st.up);
           applyCam();
-        } else {
-          startAnim();
+          return;
         }
+
+        startSph.setFromVector3(tmpOffset.copy(curPos).sub(lookTarget));
+        endSph.setFromVector3(tmpOffset.copy(targetPos).sub(lookTarget));
+        startUp.copy(curUp);
+
+        // Avoid awkward spin at the top pole when entering/leaving topview
+        if (endSph.phi < 0.02) {
+          deltaTheta = 0;
+        } else if (startSph.phi < 0.02) {
+          startSph.theta = endSph.theta;
+          deltaTheta = 0;
+        } else {
+          deltaTheta = endSph.theta - startSph.theta;
+          while (deltaTheta > Math.PI) deltaTheta -= Math.PI * 2;
+          while (deltaTheta < -Math.PI) deltaTheta += Math.PI * 2;
+        }
+
+        animStartTime = performance.now();
+        animActive = true;
+        rafId = requestAnimationFrame(tick);
       };
 
       controllerRef.current = { goToPreset };
@@ -317,7 +354,7 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
       });
       resizeObserver.observe(container);
 
-      // Gentle auto-glide from isometric to the asked view so kids immediately see how 3D projects to 2D
+      // Pause briefly on the isometric tower, then slowly orbit to the asked view so kids watch 3D project to 2D
       const autoTimer =
         initialPreset !== 'iso'
           ? window.setTimeout(() => {
@@ -325,7 +362,7 @@ export const Tower3DVerifier: React.FC<Tower3DVerifierProps> = ({ heights, targe
                 setActivePreset(initialPreset);
                 goToPreset(initialPreset, false);
               }
-            }, 420)
+            }, AUTO_GLIDE_DELAY_MS)
           : 0;
 
       return () => {

@@ -1028,7 +1028,7 @@ const BASE_BUILTIN_QUESTIONS: StructuredQuestion[] = [
       '选出“左前角空着、其余三格有木块”的那张俯视图吧！',
     ],
     feedback: {
-      success: '方向感满分！没有被旋转弄晕，快点下面的 3D 核对器飞到头顶看看！',
+      success: '方向感满分！没有被旋转弄晕，快点上方的 3D 核对器飞到头顶看看！',
       invalid: '小心方向转歪了哦！先找紧贴珊瑚红前缘的那一排，看看哪一格是空的。',
     },
     parent_guide: {
@@ -1122,7 +1122,7 @@ const BASE_BUILTIN_QUESTIONS: StructuredQuestion[] = [
       '所以从左边看过去，是“左边高 3 格、右边（珊瑚红侧）矮 1 格”！',
     ],
     feedback: {
-      success: '超强的空间想象力！快在下面 3D 核对器里切到「左侧视」亲自验证吧！',
+      success: '超强的空间想象力！快在上方 3D 核对器里切到「左侧视」亲自验证吧！',
       invalid: '侧视图很考验心理旋转哦！先找到珊瑚红前缘是在你的右手边，再看那边有几层高。',
     },
     parent_guide: {
@@ -1369,7 +1369,7 @@ const BASE_BUILTIN_QUESTIONS: StructuredQuestion[] = [
     parent_guide: {
       recommended_question: '“刚才哪一块积木藏在后面看不见？你是怎么知道它一定在那里的？”',
       common_mistake: '分层数（一楼几块、二楼几块）或分柱数（每根柱子高几层）是解决立体数块的核心法宝。',
-      next_extension: '答完转动下面的 3D 核对器，从背面亲自看一看那块藏起来的积木！',
+      next_extension: '答完转动上方的 3D 核对器，从背面亲自看一看那块藏起来的积木！',
     },
     assessment: {
       observe: ['是否意识到高层积木下方必有支撑', '能否采用分层或分柱计数策略'],
