@@ -36,13 +36,15 @@ interface D1Database {
   batch<T = unknown>(statements: D1PreparedStatement[]): Promise<T[]>;
 }
 
-interface Env {
+export interface WorkerEnv {
   DB: D1Database;
   ALLOWED_ORIGINS?: string;
   ADMIN_USERNAME?: string;
   ADMIN_PASSCODE?: string;
   SESSION_SECRET?: string;
 }
+
+type Env = WorkerEnv;
 
 interface StoredUserRow {
   id: string;
@@ -197,6 +199,12 @@ function sanitizeHttpUrl(raw: string): string | null {
 function buildCorsHeaders(request: Request, env: Env): Record<string, string> {
   const rawOrigin = (request.headers.get('Origin') || '').trim();
   const normalizedOrigin = rawOrigin.replace(/\/+$/, '').toLowerCase();
+  let requestOrigin = '';
+  try {
+    requestOrigin = new URL(request.url).origin.toLowerCase();
+  } catch {
+    requestOrigin = '';
+  }
   const allowed = (env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
@@ -208,7 +216,10 @@ function buildCorsHeaders(request: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
   };
-  if (normalizedOrigin && allowed.includes(normalizedOrigin)) {
+  if (
+    normalizedOrigin &&
+    (normalizedOrigin === requestOrigin || allowed.includes(normalizedOrigin))
+  ) {
     headers['Access-Control-Allow-Origin'] = rawOrigin;
     headers['Vary'] = 'Origin';
   }
@@ -320,6 +331,22 @@ async function getShopConfig(env: Env): Promise<ShopConfig> {
   return row ? (JSON.parse(row.value_json) as ShopConfig) : createDefaultShopConfig();
 }
 
+let isolateAdminInitialized = false;
+
+async function checkAdminInitialized(env: Env, envPasscodeActive: boolean): Promise<boolean> {
+  if (envPasscodeActive || isolateAdminInitialized) {
+    return true;
+  }
+  const adminRow = await env.DB.prepare('SELECT id FROM users WHERE role = ? LIMIT 1')
+    .bind('admin')
+    .first();
+  if (adminRow) {
+    isolateAdminInitialized = true;
+    return true;
+  }
+  return false;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const cors = buildCorsHeaders(request, env);
@@ -328,6 +355,13 @@ export default {
     }
 
     try {
+      const url = new URL(request.url);
+      const pathname = url.pathname;
+
+      if (request.method === 'GET' && pathname === '/api/health') {
+        return jsonResponse({ ok: true, storageBackend: 'cloudflare_d1' }, 200, cors);
+      }
+
       const secret = env.SESSION_SECRET;
       if (!secret) {
         return jsonResponse({ error: '服务端未配置 SESSION_SECRET' }, 500, cors);
@@ -337,26 +371,18 @@ export default {
         return jsonResponse({ error: '服务端未绑定 D1 数据库 (DB)' }, 500, cors);
       }
 
-      const url = new URL(request.url);
-      const pathname = url.pathname;
       const authHeader = request.headers.get('Authorization') || '';
       const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const currentUser = bearer ? await verifyToken(bearer, secret) : null;
-
       const envPasscodeActive = Boolean((env.ADMIN_PASSCODE || '').trim());
-      const adminRow = envPasscodeActive
-        ? null
-        : await env.DB.prepare('SELECT id FROM users WHERE role = ? LIMIT 1')
-            .bind('admin')
-            .first();
-      const adminInitialized = envPasscodeActive || Boolean(adminRow);
 
       // Public bootstrap (seeds questions/shop only on bootstrap & admin routes, never blocking auth routes)
       if (request.method === 'GET' && pathname === '/api/bootstrap') {
         await ensureSeeded(env);
-        const [shopConfig, allQuestions] = await Promise.all([
+        const [shopConfig, allQuestions, adminInitialized] = await Promise.all([
           getShopConfig(env),
           listAllQuestions(env),
+          checkAdminInitialized(env, envPasscodeActive),
         ]);
         return jsonResponse(
           {
@@ -371,6 +397,7 @@ export default {
       }
 
     if (request.method === 'GET' && pathname === '/api/auth/status') {
+      const adminInitialized = await checkAdminInitialized(env, envPasscodeActive);
       return jsonResponse(
         { adminInitialized, envPasscodeActive, storageBackend: 'cloudflare_d1' },
         200,
@@ -379,6 +406,7 @@ export default {
     }
 
     if (request.method === 'POST' && pathname === '/api/auth/setup-admin') {
+      const adminInitialized = await checkAdminInitialized(env, envPasscodeActive);
       if (adminInitialized) {
         return jsonResponse({ error: '管理员账号已初始化，无法重复认领' }, 409, cors);
       }
@@ -403,6 +431,7 @@ export default {
       )
         .bind(user.id, user.username, user.displayName, passwordHash, user.role, user.plan, user.createdAt)
         .run();
+      isolateAdminInitialized = true;
       const token = await signToken({ ...user, exp: Date.now() + 7 * 86400_000 }, secret);
       return jsonResponse({ token, user }, 201, cors);
     }

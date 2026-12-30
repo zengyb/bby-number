@@ -54,6 +54,23 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 12000;
 
+function isUsingWorkersDevFromCustomDomain(): boolean {
+  if (!API_BASE) return false;
+  try {
+    const apiHost = new URL(API_BASE).hostname.toLowerCase();
+    const pageHost =
+      typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isCustomPage =
+      Boolean(pageHost) &&
+      pageHost !== 'localhost' &&
+      pageHost !== '127.0.0.1' &&
+      !pageHost.endsWith('.workers.dev');
+    return isCustomPage && apiHost.endsWith('.workers.dev');
+  } catch {
+    return false;
+  }
+}
+
 async function apiRequest<T>(
   path: string,
   options: {
@@ -85,6 +102,12 @@ async function apiRequest<T>(
       signal: controller.signal,
     });
   } catch (err) {
+    if (isUsingWorkersDevFromCustomDomain()) {
+      throw new ApiError(
+        '连接服务器超时：当前接口仍指向 workers.dev 默认域名，中国大陆免 VPN 需清空 VITE_CLOUDFLARE_API_BASE 并启用自有域名同源 /api 接口',
+        { code: 'timeout' },
+      );
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('连接服务器超时，请检查当前网络后重试', { code: 'timeout' });
     }

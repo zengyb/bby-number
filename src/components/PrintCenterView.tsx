@@ -1774,7 +1774,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     ? '紧凑省纸操作垫板'
                     : '1:1 实寸实物操作垫板（1 单位 = 30mm）'}
                 </span>
-                <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}>
                   第 {pIdx + 1} / {printSheets.length} 页
                 </span>
               </div>

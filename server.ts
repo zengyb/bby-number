@@ -617,6 +617,10 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): vo
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use('/api', extractAuth);
 
   const envPasscodeActive = () => Boolean((process.env.ADMIN_PASSCODE || '').trim());
@@ -953,22 +957,46 @@ async function startServer() {
   // Dev Vite middleware vs Production static assets
   // Bind Express port immediately BEFORE loading Vite so container readiness probes pass instantly.
   const isProd = process.env.NODE_ENV === 'production';
+  let viteServer: import('vite').ViteDevServer | null = null;
+  let httpServer: import('http').Server;
+
   if (!isProd) {
     let viteReadyPromise: Promise<import('vite').ViteDevServer> | null = null;
     const getVite = () => {
       if (!viteReadyPromise) {
-        viteReadyPromise = import('vite').then(({ createServer }) =>
-          createServer({
-            server: {
-              middlewareMode: true,
-              hmr: false,
-            },
-            appType: 'spa',
-          }),
-        );
+        viteReadyPromise = import('vite')
+          .then(({ createServer }) =>
+            createServer({
+              server: {
+                middlewareMode: true,
+                allowedHosts: true,
+                hmr: false,
+                watch: null,
+              },
+              appType: 'spa',
+            }),
+          )
+          .then((instance) => {
+            viteServer = instance;
+            return instance;
+          });
       }
       return viteReadyPromise;
     };
+
+    // Instant readiness response for container health probes (HEAD / or non-browser GET /)
+    // while Vite finishes warming up in the background. Real browsers wait for Vite's transformIndexHtml.
+    app.all('/', (req, res, next) => {
+      if (!viteServer && (req.method === 'HEAD' || req.method === 'GET')) {
+        const ua = String(req.headers['user-agent'] || '');
+        const isBrowser = /mozilla|chrome|safari|firefox|edg/i.test(ua);
+        if (req.method === 'HEAD' || !isBrowser) {
+          res.status(200).type('text/html').send('<!doctype html><html><body>OK</body></html>');
+          return;
+        }
+      }
+      next();
+    });
 
     app.use((req, res, next) => {
       getVite()
@@ -976,7 +1004,7 @@ async function startServer() {
         .catch((err) => next(err));
     });
 
-    app.listen(PORT, HOST, () => {
+    httpServer = app.listen(PORT, HOST, () => {
       console.log(
         `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
       );
@@ -992,12 +1020,33 @@ async function startServer() {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
 
-    app.listen(PORT, HOST, () => {
+    httpServer = app.listen(PORT, HOST, () => {
       console.log(
         `BaoBaoYang Math Lab server running on http://localhost:${PORT} (host: ${HOST}, storage: ${storageBackend})`,
       );
     });
   }
+
+  httpServer.on('error', (err) => {
+    console.error('HTTP server failed to bind:', err);
+    process.exit(1);
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down server cleanly...`);
+    const forceTimer = setTimeout(() => process.exit(0), 2500);
+    forceTimer.unref();
+    httpServer.close(() => {
+      if (viteServer) {
+        void viteServer.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
