@@ -6,10 +6,33 @@ import {
 } from '../types/moduwood';
 
 /**
- * Optional Cloudflare Workers API base URL.
- * When empty, falls back to same-origin `/api/*` served by Express (`server.ts`).
+ * Resolves the API base URL.
+ * Prefers same-origin `/api/*` on custom/Pages domains so Mainland China users
+ * never stall on blocked `*.workers.dev` default subdomains—even if an older
+ * `VITE_CLOUDFLARE_API_BASE=https://...workers.dev` build variable is still set.
  */
-const API_BASE = (import.meta.env.VITE_CLOUDFLARE_API_BASE || '').replace(/\/+$/, '');
+function resolveApiBase(): string {
+  const raw = (import.meta.env.VITE_CLOUDFLARE_API_BASE || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  try {
+    const apiHost = new URL(raw).hostname.toLowerCase();
+    const pageHost =
+      typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isHostedOrigin =
+      Boolean(pageHost) &&
+      pageHost !== 'localhost' &&
+      pageHost !== '127.0.0.1' &&
+      !pageHost.endsWith('.workers.dev');
+    if (isHostedOrigin && apiHost.endsWith('.workers.dev')) {
+      return '';
+    }
+  } catch {
+    return '';
+  }
+  return raw;
+}
+
+const API_BASE = resolveApiBase();
 
 // Session token is held strictly in JS/React memory (never persisted to localStorage/sessionStorage).
 let memoryAuthToken: string | null = null;
@@ -54,23 +77,6 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 12000;
 
-function isUsingWorkersDevFromCustomDomain(): boolean {
-  if (!API_BASE) return false;
-  try {
-    const apiHost = new URL(API_BASE).hostname.toLowerCase();
-    const pageHost =
-      typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-    const isCustomPage =
-      Boolean(pageHost) &&
-      pageHost !== 'localhost' &&
-      pageHost !== '127.0.0.1' &&
-      !pageHost.endsWith('.workers.dev');
-    return isCustomPage && apiHost.endsWith('.workers.dev');
-  } catch {
-    return false;
-  }
-}
-
 async function apiRequest<T>(
   path: string,
   options: {
@@ -102,12 +108,6 @@ async function apiRequest<T>(
       signal: controller.signal,
     });
   } catch (err) {
-    if (isUsingWorkersDevFromCustomDomain()) {
-      throw new ApiError(
-        '连接服务器超时：当前接口仍指向 workers.dev 默认域名，中国大陆免 VPN 需清空 VITE_CLOUDFLARE_API_BASE 并启用自有域名同源 /api 接口',
-        { code: 'timeout' },
-      );
-    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('连接服务器超时，请检查当前网络后重试', { code: 'timeout' });
     }
