@@ -2,12 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  CheckCircle2,
   Cloud,
   Copy,
+  Crown,
   Download,
   Edit3,
   ExternalLink,
   KeyRound,
+  Lock,
   LogIn,
   LogOut,
   Plus,
@@ -16,9 +19,12 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
+  Ticket,
   Trash2,
   Upload,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -31,6 +37,7 @@ import {
 } from '../data/knowledgeGraph';
 import { validateStructuredQuestion } from '../data/questionBank';
 import {
+  AdminUserRecord,
   AuthUser,
   DocModuleId,
   LocalAppProgress,
@@ -40,16 +47,21 @@ import {
   StageId,
   StoreChannel,
   StructuredQuestion,
+  VoucherRecord,
 } from '../types/moduwood';
 import {
   ApiError,
   deleteAdminQuestion,
   fetchAdminQuestions,
+  fetchAdminUsers,
+  fetchAdminVouchers,
   fetchAuthStatus,
   fetchCloudProgress,
+  fetchCurrentUser,
   importAdminQuestions,
   loginAccount,
   logoutAccount,
+  redeemVoucherCode,
   registerMemberAccount,
   resetAdminQuestions,
   sanitizeHttpUrl,
@@ -59,6 +71,16 @@ import {
   toggleAdminQuestion,
   upsertAdminQuestion,
 } from '../utils/apiClient';
+import {
+  DEFAULT_PRINT_PURCHASE_CONFIG,
+  isPaidMember,
+  isValidVoucherCodeFormat,
+  normalizeVoucherCode,
+  validateUsername,
+} from '../utils/entitlements';
+import { AccountSettingsModal } from './AccountSettingsModal';
+import { AdminUsersPanel } from './AdminUsersPanel';
+import { AdminVouchersPanel } from './AdminVouchersPanel';
 
 interface AccountAdminViewProps {
   authUser: AuthUser | null;
@@ -187,10 +209,22 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
     }
   }, [adminInitialized, authMode]);
 
+  /* ==================== Member Voucher Redemption & Account Settings States ==================== */
+  const [voucherInput, setVoucherInput] = useState('');
+  const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+  const [voucherError, setVoucherError] = useState('');
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+
   /* ==================== Admin Workspace States ==================== */
-  const [adminTab, setAdminTab] = useState<'shop' | 'questions'>('shop');
+  const [adminTab, setAdminTab] = useState<'vouchers' | 'users' | 'questions' | 'shop'>('vouchers');
   const [draftShop, setDraftShop] = useState<ShopConfig>(() => shopConfig);
   const [savingShop, setSavingShop] = useState(false);
+
+  // Admin Vouchers & Users states
+  const [adminVouchers, setAdminVouchers] = useState<VoucherRecord[]>([]);
+  const [loadingVouchers, setLoadingVouchers] = useState(false);
+  const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
 
   // Admin Question Bank states
   const [adminQuestions, setAdminQuestions] = useState<StructuredQuestion[]>([]);
@@ -221,6 +255,60 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
     setDraftShop(shopConfig);
   }, [shopConfig]);
 
+  // Refresh live user entitlement/status when opening Account Center while logged in
+  useEffect(() => {
+    if (!authUser) return;
+    let active = true;
+    fetchCurrentUser()
+      .then((res) => {
+        if (!active) return;
+        const fresh = res.user;
+        if (
+          fresh.plan !== authUser.plan ||
+          fresh.displayName !== authUser.displayName ||
+          fresh.boundVoucherCode !== authUser.boundVoucherCode ||
+          fresh.disabled !== authUser.disabled
+        ) {
+          onAuthChange(fresh);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          onAuthChange(null);
+          onNotify(err.message || '当前会话已失效，请重新登录', 'warn');
+        }
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id]);
+
+  const refreshAdminVouchers = React.useCallback(async () => {
+    setLoadingVouchers(true);
+    try {
+      const res = await fetchAdminVouchers();
+      setAdminVouchers(res.vouchers);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '加载兑换码台账失败', 'warn');
+    } finally {
+      setLoadingVouchers(false);
+    }
+  }, [onNotify]);
+
+  const refreshAdminUsers = React.useCallback(async () => {
+    setLoadingUsers(true);
+    try {
+      const res = await fetchAdminUsers();
+      setAdminUsers(res.users);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '加载用户账号列表失败', 'warn');
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, [onNotify]);
+
   useEffect(() => {
     if (authUser?.role === 'admin') {
       setLoadingQuestions(true);
@@ -228,14 +316,34 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
         .then((res) => setAdminQuestions(res.questions))
         .catch((err) => onNotify(err instanceof Error ? err.message : '加载题库失败', 'warn'))
         .finally(() => setLoadingQuestions(false));
+      void refreshAdminVouchers();
+      void refreshAdminUsers();
     }
-  }, [authUser, onNotify]);
+  }, [authUser?.id, authUser?.role, onNotify, refreshAdminUsers, refreshAdminVouchers]);
 
   /* ==================== Auth Handlers ==================== */
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+
+    if (authMode === 'login') {
+      if (!username.trim() || !password) {
+        setAuthError('请输入账号和密码');
+        return;
+      }
+    } else {
+      const check = validateUsername(username);
+      if (!check.ok) {
+        setAuthError(check.error);
+        return;
+      }
+      if (password.length < 6) {
+        setAuthError('密码至少需要 6 位字符');
+        return;
+      }
+    }
+
     setAuthBusy(true);
     try {
       if (authMode === 'setup_admin') {
@@ -246,7 +354,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
         });
         onAuthChange(res.user, true);
         setPassword('');
-        onNotify('管理员账号已安全初始化并登录，可开始配置套装与题库', 'success');
+        onNotify('管理员账号已安全初始化并登录，可开始配置卡券、用户与题库', 'success');
       } else if (authMode === 'register') {
         const res = await registerMemberAccount({
           username: username.trim(),
@@ -255,7 +363,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
         });
         onAuthChange(res.user);
         setPassword('');
-        onNotify(`欢迎加入，${res.user.displayName}！已为您开通家长账号`, 'success');
+        onNotify(`欢迎加入，${res.user.displayName}！已为您开通免费打印与云同步权限`, 'success');
       } else {
         const res = await loginAccount({ username: username.trim(), password });
         onAuthChange(res.user);
@@ -277,6 +385,27 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
       }
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleMemberRedeemVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVoucherError('');
+    const normalized = normalizeVoucherCode(voucherInput);
+    if (!isValidVoucherCodeFormat(normalized)) {
+      setVoucherError('请输入完整的 8 位兑换码（由字母与数字组成）');
+      return;
+    }
+    setRedeemingVoucher(true);
+    try {
+      const res = await redeemVoucherCode(normalized);
+      onAuthChange(res.user);
+      setVoucherInput('');
+      onNotify(`兑换成功！已为您终身解锁全部 1:1 打印题卡与后续新题`, 'success');
+    } catch (err) {
+      setVoucherError(err instanceof Error ? err.message : '兑换码校验未通过，请核对后重试');
+    } finally {
+      setRedeemingVoucher(false);
     }
   };
 
@@ -669,18 +798,30 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
+          <form onSubmit={handleAuthSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-[#2D2118]">
-                {authMode === 'setup_admin' ? '管理员登录账号' : '账号 / 邮箱'}
+                {authMode === 'setup_admin'
+                  ? '管理员账号'
+                  : authMode === 'register'
+                  ? '登录账号'
+                  : '登录账号'}
               </label>
               <input
                 type="text"
-                required
-                minLength={3}
+                maxLength={24}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={authMode === 'setup_admin' ? '例如 admin' : '请输入账号名或邮箱'}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (authError) setAuthError('');
+                }}
+                placeholder={
+                  authMode === 'setup_admin'
+                    ? '例如 admin'
+                    : authMode === 'register'
+                    ? '至少 4 个字符或 2 个汉字，如 乐乐 或 mama01'
+                    : '请输入登录账号'
+                }
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E2D8C8] text-sm text-[#2D2118] focus:outline-none focus:border-[#2D2118]"
               />
             </div>
@@ -690,6 +831,7 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
                 <label className="block text-xs font-bold text-[#2D2118]">显示昵称</label>
                 <input
                   type="text"
+                  maxLength={32}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder={authMode === 'setup_admin' ? '例如 抱抱羊教研管理员' : '例如 乐乐妈妈'}
@@ -702,10 +844,11 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
               <label className="block text-xs font-bold text-[#2D2118]">密码</label>
               <input
                 type="password"
-                required
-                minLength={6}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (authError) setAuthError('');
+                }}
                 placeholder="至少 6 位字符"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E2D8C8] text-sm text-[#2D2118] focus:outline-none focus:border-[#2D2118]"
               />
@@ -748,59 +891,285 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
   /* ==================== RENDER: LOGGED IN MEMBER ==================== */
 
   if (authUser.role !== 'admin') {
+    const paid = isPaidMember(authUser);
+    const purchaseCfg = shopConfig.printPurchase || DEFAULT_PRINT_PURCHASE_CONFIG;
+    const purchaseUrl = sanitizeHttpUrl(purchaseCfg.url);
+    const activatedDateText = authUser.proActivatedAt
+      ? new Date(authUser.proActivatedAt).toLocaleDateString('zh-CN', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        })
+      : null;
+
+    const benefitRows = [
+      {
+        label: 'S1 启蒙阶段全套 1:1 题卡打印',
+        free: '免费无限次',
+        pro: '终身无限次',
+        proHighlight: false,
+      },
+      {
+        label: 'S2–S4「数与数量 (M01)」题卡打印',
+        free: '免费无限次',
+        pro: '终身无限次',
+        proHighlight: false,
+      },
+      {
+        label: '基础套装积木拼搭底图与自创底图',
+        free: '免费无限次',
+        pro: '终身无限次',
+        proHighlight: false,
+      },
+      {
+        label: 'S2–S4 其余五大模块（运算/空间/几何/测量/逻辑）',
+        free: '需升级解锁',
+        pro: '全套无限次打印',
+        proHighlight: true,
+      },
+      {
+        label: '进阶 / 高阶 / 全能套装 1:1 拼搭轮廓底图',
+        free: '需升级解锁',
+        pro: '全套装无限次打印',
+        proHighlight: true,
+      },
+      {
+        label: '后续持续更新的新增题卡与底图',
+        free: '仅免费区间',
+        pro: '永久免费同步解锁',
+        proHighlight: true,
+      },
+    ];
+
     return (
-      <div className="max-w-3xl mx-auto bg-white rounded-2xl border border-[#E6DFD3] p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#EFE9DF]">
-          <div className="space-y-1">
-            <div className="text-xs text-[#2F6B55] font-semibold">
-              家长会员账号 · {authUser.plan === 'pro' ? '进阶会员' : '基础免费版'}
+      <div className="max-w-4xl mx-auto space-y-5">
+        {/* Top Identity & Membership Card */}
+        <section
+          className={`rounded-2xl border p-6 space-y-5 ${
+            paid
+              ? 'bg-gradient-to-br from-[#F4FAF6] via-white to-[#FFFBF4] border-[#C6E2D1]'
+              : 'bg-white border-[#E6DFD3]'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[#EFE9DF]">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {paid ? (
+                  <span className="font-bold text-[#2F6B55] inline-flex items-center gap-1">
+                    <Crown className="w-4 h-4 text-[#E85334]" />
+                    终身打印权益会员
+                  </span>
+                ) : (
+                  <span className="font-semibold text-[#6B5B4E]">家长账号 · 基础免费版</span>
+                )}
+                <span aria-hidden="true" className="text-[#C8BBA8]">
+                  ·
+                </span>
+                <span className="font-mono text-[#6B5B4E]">@{authUser.username}</span>
+              </div>
+              <h2 className="text-xl font-extrabold text-[#2D2118]">{authUser.displayName}</h2>
+              {paid ? (
+                <div className="text-xs text-[#2F6B55] flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    已永久解锁全阶段题卡、全套装底图及后续所有更新题目
+                  </span>
+                  {authUser.boundVoucherCode && (
+                    <>
+                      <span aria-hidden="true" className="text-[#9EC4AE]">
+                        ·
+                      </span>
+                      <span className="font-mono text-[#4B6B5C]">
+                        绑定兑换码 {authUser.boundVoucherCode}
+                        {activatedDateText ? `（${activatedDateText} 激活）` : ''}
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-[#6B5B4E]">
+                  当前可免费打印 S1 全阶段与 S2–S4「数与数量」题卡；输入 8 位兑换码即可一次开通终身全题库打印。
+                </p>
+              )}
             </div>
-            <h2 className="text-xl font-extrabold text-[#2D2118]">{authUser.displayName}</h2>
-            <div className="text-xs text-[#6B5B4E] font-mono">@{authUser.username}</div>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-4 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#EFE9DF] border border-[#E2D8C8] text-xs font-semibold text-[#5E4E41] inline-flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            退出登录
-          </button>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-2">
-            <div className="text-sm font-bold text-[#2D2118]">云端同步成长档案</div>
-            <p className="text-xs text-[#6B5B4E] leading-relaxed">
-              将当前浏览器里的答题掌握状态、阶段练习正确率、L1–L3 观察评估及自创 1:1 底图保存到云端。
-            </p>
-            <button
-              type="button"
-              disabled={syncBusy}
-              onClick={handlePushProgress}
-              className="mt-1 px-4 py-2 rounded-xl bg-[#2D2118] hover:bg-[#1E1610] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              {syncBusy ? '同步中...' : '同步当前进度到云端'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAccountSettingsOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E2D8C8] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1.5"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[#E85334]" />
+                修改昵称 / 密码
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3.5 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#EFE9DF] border border-[#E2D8C8] text-xs font-semibold text-[#5E4E41] inline-flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                退出登录
+              </button>
+            </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-2">
-            <div className="text-sm font-bold text-[#2D2118]">从云端恢复档案</div>
-            <p className="text-xs text-[#6B5B4E] leading-relaxed">
-              更换手机或平板后，一键拉取您账号下最新保存的儿童数学学习进度。
-            </p>
-            <button
-              type="button"
-              disabled={syncBusy}
-              onClick={handlePullProgress}
-              className="mt-1 px-4 py-2 rounded-xl bg-white hover:bg-[#F3EFE8] border border-[#DFD5C5] text-[#2D2118] text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              拉取云端档案
-            </button>
+          {/* Voucher Redemption Box (prominent for Free Users) */}
+          {!paid && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-7 p-4 sm:p-5 rounded-xl bg-[#FAF8F5] border border-[#E6DFD3] space-y-3">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-[#2D2118]">
+                  <Ticket className="w-4 h-4 text-[#E85334]" />
+                  输入 8 位兑换码 · 立即开通终身打印权益
+                </div>
+                <p className="text-xs text-[#6B5B4E] leading-relaxed">
+                  在店铺下单获取 8 位兑换码后填入下方，验证通过即刻绑定至当前账号，永久无限次打印全部现有与后续新增题卡。
+                </p>
+                <form onSubmit={handleMemberRedeemVoucher} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={voucherInput}
+                    onChange={(e) => {
+                      setVoucherInput(e.target.value.toUpperCase());
+                      if (voucherError) setVoucherError('');
+                    }}
+                    placeholder="输入 8 位兑换码（如 8K3M9P2X）"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#DFD5C5] font-mono text-sm font-bold tracking-widest text-[#2D2118] focus:outline-none focus:border-[#2D2118]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={redeemingVoucher || !voucherInput.trim()}
+                    className="px-5 py-2.5 rounded-xl bg-[#2D2118] hover:bg-[#1E1610] disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap transition-colors"
+                  >
+                    {redeemingVoucher ? '核验激活中...' : '立即激活权益'}
+                  </button>
+                </form>
+                {voucherError && (
+                  <div className="p-2.5 rounded-xl bg-[#FEF3F0] border border-[#F4C4B7] text-xs font-semibold text-[#C43C20]">
+                    {voucherError}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-5 p-4 sm:p-5 rounded-xl bg-[#FFF7F3] border border-[#F4D5C8] flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-sm font-extrabold text-[#2D2118]">
+                    <Sparkles className="w-4 h-4 text-[#E85334]" />
+                    还没有兑换码？
+                  </div>
+                  <p className="text-xs text-[#6B5B4E] leading-relaxed">
+                    {purchaseCfg.subtitle || DEFAULT_PRINT_PURCHASE_CONFIG.subtitle}
+                  </p>
+                </div>
+                {purchaseUrl ? (
+                  <a
+                    href={purchaseUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#E85334] hover:bg-[#D44426] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>{purchaseCfg.buttonText || DEFAULT_PRINT_PURCHASE_CONFIG.buttonText}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : (
+                  <div className="text-[11px] text-[#8A7968] leading-relaxed">
+                    请联系抱抱羊官方店铺客服获取专属 8 位兑换码，拿到后直接在左侧激活即可。
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Free vs Paid Entitlement Comparison Table */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-extrabold text-[#2D2118]">免费版 vs 终身打印权益对比</h3>
+              <span className="text-[11px] text-[#7D6C5D]">一次兑换 · 终身有效 · 无续费</span>
+            </div>
+            <div className="overflow-x-auto border border-[#EFE9DF] rounded-xl bg-white">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FAF8F5] text-[#6B5B4E] border-b border-[#EFE9DF]">
+                    <th className="py-2.5 px-3.5 font-bold">功能与题卡范围</th>
+                    <th className="py-2.5 px-3 font-bold text-center">基础免费版</th>
+                    <th className="py-2.5 px-3.5 font-bold text-center text-[#2F6B55]">
+                      终身打印会员
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EDE3]">
+                  {benefitRows.map((row) => (
+                    <tr key={row.label}>
+                      <td className="py-2.5 px-3.5 font-medium text-[#2D2118]">{row.label}</td>
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        {row.proHighlight ? (
+                          <span className="inline-flex items-center gap-1 text-[#9A8978]">
+                            <Lock className="w-3 h-3" />
+                            {row.free}
+                          </span>
+                        ) : (
+                          <span className="text-[#5E4E41]">{row.free}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-center whitespace-nowrap font-bold text-[#2F6B55]">
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {row.pro}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </section>
+
+        {/* Cloud Progress Sync Section */}
+        <section className="bg-white rounded-2xl border border-[#E6DFD3] p-6 space-y-4">
+          <div className="text-sm font-extrabold text-[#2D2118]">跨设备学习档案云同步</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-2">
+              <div className="text-sm font-bold text-[#2D2118]">同步当前进度到云端</div>
+              <p className="text-xs text-[#6B5B4E] leading-relaxed">
+                将当前浏览器里的答题掌握状态、阶段练习正确率、L1–L3 观察评估及自创 1:1 底图保存到云端。
+              </p>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={handlePushProgress}
+                className="mt-1 px-4 py-2 rounded-xl bg-[#2D2118] hover:bg-[#1E1610] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                {syncBusy ? '同步中...' : '同步当前进度到云端'}
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE2D6] space-y-2">
+              <div className="text-sm font-bold text-[#2D2118]">从云端恢复档案</div>
+              <p className="text-xs text-[#6B5B4E] leading-relaxed">
+                更换手机或平板后，一键拉取您账号下最新保存的儿童数学学习进度。
+              </p>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={handlePullProgress}
+                className="mt-1 px-4 py-2 rounded-xl bg-white hover:bg-[#F3EFE8] border border-[#DFD5C5] text-[#2D2118] text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                拉取云端档案
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <AccountSettingsModal
+          open={accountSettingsOpen}
+          authUser={authUser}
+          onClose={() => setAccountSettingsOpen(false)}
+          onAuthUpdated={(nextUser) => onAuthChange(nextUser)}
+          onNotify={onNotify}
+        />
       </div>
     );
   }
@@ -825,37 +1194,70 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold text-[#2D2118]">
-            免改代码管理选购套装与 V1.0 四阶六模块题库
+            卡券发卡、用户权限、题库与选购套装管理
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 rounded-xl bg-[#ECE5D9] text-xs">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-[#ECE5D9] text-xs gap-0.5">
             <button
               type="button"
-              onClick={() => setAdminTab('shop')}
-              className={`px-3.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                adminTab === 'shop'
+              onClick={() => setAdminTab('vouchers')}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                adminTab === 'vouchers'
                   ? 'bg-white text-[#2D2118] font-bold shadow-xs'
                   : 'text-[#6B5B4E]'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#E85334]" />
-              选购套装配置
+              <Ticket className="w-3.5 h-3.5 text-[#E85334]" />
+              兑换卡券（{adminVouchers.length}）
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('users')}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                adminTab === 'users'
+                  ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                  : 'text-[#6B5B4E]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-[#2F6B55]" />
+              用户账号（{adminUsers.length}）
             </button>
             <button
               type="button"
               onClick={() => setAdminTab('questions')}
-              className={`px-3.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                 adminTab === 'questions'
                   ? 'bg-white text-[#2D2118] font-bold shadow-xs'
                   : 'text-[#6B5B4E]'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 text-[#2F6B55]" />
-              题目库管理（{adminQuestions.length}）
+              题目库（{adminQuestions.length}）
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('shop')}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                adminTab === 'shop'
+                  ? 'bg-white text-[#2D2118] font-bold shadow-xs'
+                  : 'text-[#6B5B4E]'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#E85334]" />
+              选购套装
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setAccountSettingsOpen(true)}
+            className="px-3 py-2 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E2D8C8] text-xs font-semibold text-[#2D2118] inline-flex items-center gap-1"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-[#E85334]" />
+            改昵称/密码
+          </button>
 
           <button
             type="button"
@@ -867,6 +1269,45 @@ export const AccountAdminView: React.FC<AccountAdminViewProps> = ({
           </button>
         </div>
       </div>
+
+      <AccountSettingsModal
+        open={accountSettingsOpen}
+        authUser={authUser}
+        onClose={() => setAccountSettingsOpen(false)}
+        onAuthUpdated={(nextUser) => onAuthChange(nextUser)}
+        onNotify={onNotify}
+      />
+
+      {/* ==================== ADMIN TAB: VOUCHERS & PURCHASE LINK ==================== */}
+      {adminTab === 'vouchers' && (
+        <AdminVouchersPanel
+          shopConfig={shopConfig}
+          vouchers={adminVouchers}
+          loading={loadingVouchers}
+          onRefresh={refreshAdminVouchers}
+          onVouchersChange={setAdminVouchers}
+          onShopConfigUpdated={onShopConfigUpdated}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ==================== ADMIN TAB: USERS MANAGEMENT ==================== */}
+      {adminTab === 'users' && (
+        <AdminUsersPanel
+          currentAdminId={authUser.id}
+          users={adminUsers}
+          vouchers={adminVouchers}
+          loading={loadingUsers}
+          onRefresh={async () => {
+            await Promise.all([refreshAdminUsers(), refreshAdminVouchers()]);
+          }}
+          onUsersAndVouchersChange={(nextUsers, nextVouchers) => {
+            setAdminUsers(nextUsers);
+            if (nextVouchers) setAdminVouchers(nextVouchers);
+          }}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* ==================== ADMIN TAB 1: SHOP CONFIGURATION ==================== */}
       {adminTab === 'shop' && (

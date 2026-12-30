@@ -110,11 +110,18 @@ export interface KitSpec {
   storeLinks: StoreChannel[];
 }
 
+export interface PrintPurchaseConfig {
+  url: string;
+  buttonText: string;
+  subtitle: string;
+}
+
 export interface ShopConfig {
   enabled: boolean;
   drawerTitle: string;
   comparisonTip: string;
   kits: KitSpec[];
+  printPurchase?: PrintPurchaseConfig;
   updatedAt: number;
 }
 
@@ -287,12 +294,40 @@ export interface StructuredQuestion {
 export type UserRole = 'member' | 'admin';
 export type UserPlan = 'free' | 'pro';
 
+export type VoucherStatus = 'active' | 'used' | 'revoked';
+
 export interface AuthUser {
   id: string;
   username: string;
   displayName: string;
   role: UserRole;
   plan: UserPlan;
+  disabled?: boolean;
+  boundVoucherCode?: string | null;
+  proActivatedAt?: number | null;
+  createdAt: number;
+}
+
+export interface VoucherRecord {
+  code: string;
+  status: VoucherStatus;
+  batchNote: string;
+  boundUserId: string | null;
+  boundUsername: string | null;
+  boundAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  plan: UserPlan;
+  disabled: boolean;
+  boundVoucherCode: string | null;
+  proActivatedAt: number | null;
   createdAt: number;
 }
 

@@ -159,8 +159,18 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
                 <Icon className={`w-4 h-4 ${active ? 'text-[#E85334]' : 'text-[#6B5B4E]'}`} />
                 <span>{t.label}</span>
                 {t.id === 'account' && authUser && (
-                  <span className="ml-0.5 text-[10px] font-bold text-[#2F6B55]">
-                    {authUser.role === 'admin' ? '管理员' : '已登录'}
+                  <span
+                    className={`ml-0.5 text-[10px] font-bold ${
+                      authUser.role === 'admin' || authUser.plan === 'pro'
+                        ? 'text-[#2F6B55]'
+                        : 'text-[#8A7968]'
+                    }`}
+                  >
+                    {authUser.role === 'admin'
+                      ? '管理员'
+                      : authUser.plan === 'pro'
+                      ? '终身会员'
+                      : '免费版'}
                   </span>
                 )}
               </button>
@@ -233,6 +243,10 @@ export const ParentCenterView: React.FC<ParentCenterViewProps> = ({
           returnToLabContext={returnToLabContext}
           onReturnToLab={onReturnToLab}
           shopEnabled={shopConfig.enabled}
+          printPurchaseConfig={shopConfig.printPurchase}
+          authUser={authUser}
+          onAuthChange={(nextUser) => onAuthChange(nextUser)}
+          onGoToAccount={() => onChangeSubTab('account')}
           onOpenShopDrawer={(kid) => onOpenShopDrawer(kid, 'detail')}
           onNotify={onNotify}
         />

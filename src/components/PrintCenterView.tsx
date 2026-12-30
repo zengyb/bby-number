@@ -5,11 +5,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Lock,
   Palette,
   Printer,
   Scissors,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,20 +32,31 @@ import {
   getKitById,
 } from '../data/kits';
 import {
+  AuthUser,
   ChallengeCard,
   CustomPrintCard,
   DocModuleId,
   KitId,
   LabPlayMode,
   MathModuleId,
+  PrintPurchaseConfig,
   StageId,
   StructuredQuestion,
 } from '../types/moduwood';
+import {
+  canUserPrintCustomCard,
+  canUserPrintKitChallenge,
+  canUserPrintQuestion,
+  isKitChallengeFreeToPrint,
+  isPaidMember,
+  isQuestionFreeToPrint,
+} from '../utils/entitlements';
 import { getPolyBounds, getTransformedPoly } from '../utils/geometry';
 import {
   ManipulativePrintMatSvg,
   getManipulativeMatInfo,
 } from './ManipulativePrintMat';
+import { PrintUnlockModal } from './PrintUnlockModal';
 import { UnitTipPopover } from './UnitTipPopover';
 
 export interface ReturnToLabContext {
@@ -68,6 +81,10 @@ interface PrintCenterViewProps {
   returnToLabContext?: ReturnToLabContext | null;
   onReturnToLab?: () => void;
   shopEnabled?: boolean;
+  printPurchaseConfig?: PrintPurchaseConfig;
+  authUser: AuthUser | null;
+  onAuthChange: (user: AuthUser) => void;
+  onGoToAccount: () => void;
   onOpenShopDrawer: (focusKitId?: KitId) => void;
   onNotify: (text: string, tone?: 'dark' | 'success' | 'warn') => void;
 }
@@ -551,6 +568,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   onConsumePreselectedQuestion,
   onDeleteCustomCard,
   shopEnabled = false,
+  printPurchaseConfig,
+  authUser,
+  onAuthChange,
+  onGoToAccount,
   onOpenShopDrawer,
   onNotify,
 }) => {
@@ -571,8 +592,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     return initialQs.length > 0 ? initialQs : [CHALLENGES_BY_KIT[activeKitId][0].id];
   });
 
-  // Paper & visual settings (Default: strict 1:1 true-scale + light parent setup guide ON)
-  const [paperMode, setPaperMode] = useState<PaperPackingMode>('a4-true-1to1');
+  // Paper & visual settings (Default: A5 single-card true 1:1 + light parent setup guide ON)
+  const [paperMode, setPaperMode] = useState<PaperPackingMode>('a5-single');
   const [printTheme, setPrintTheme] = useState<PrintColorTheme>('color');
   const [showParentSetupGuide, setShowParentSetupGuide] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -580,7 +601,43 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
   const [previewPageIdx, setPreviewPageIdx] = useState(0);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
+  const [unlockModal, setUnlockModal] = useState<{
+    open: boolean;
+    mode: 'guest_register' | 'upgrade_pro';
+    contextLabel?: string;
+  }>({ open: false, mode: 'guest_register' });
   const pageBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const isGuest = !authUser;
+  const userHasPro = isPaidMember(authUser);
+
+  const isItemPaidOnly = (item: PrintableItem): boolean => {
+    if (item.kind === 'question' && item.question) {
+      return !isQuestionFreeToPrint(item.question);
+    }
+    if (item.kind === 'challenge' && item.challenge) {
+      return !isKitChallengeFreeToPrint(item.challenge.kitId);
+    }
+    return false;
+  };
+
+  const canUserExportItem = (item: PrintableItem): boolean => {
+    if (item.kind === 'question' && item.question) {
+      return canUserPrintQuestion(authUser, item.question);
+    }
+    if (item.kind === 'challenge' && item.challenge) {
+      return canUserPrintKitChallenge(authUser, item.challenge.kitId);
+    }
+    return canUserPrintCustomCard(authUser);
+  };
+
+  const openGuestPrompt = (label?: string) => {
+    setUnlockModal({ open: true, mode: 'guest_register', contextLabel: label });
+  };
+
+  const openUpgradePrompt = (label?: string) => {
+    setUnlockModal({ open: true, mode: 'upgrade_pro', contextLabel: label });
+  };
 
   useEffect(() => {
     const activeBtn = pageBtnRefs.current[previewPageIdx];
@@ -692,7 +749,27 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     }
   }, [printSheets.length, previewPageIdx]);
 
+  const authorizedSelectedItems = useMemo(
+    () => selectedItems.filter((it) => canUserExportItem(it)),
+    [selectedItems, authUser],
+  );
+
+  const lockedSelectedItems = useMemo(
+    () => selectedItems.filter((it) => !canUserExportItem(it)),
+    [selectedItems, authUser],
+  );
+
+  const exportablePrintSheets = useMemo(
+    () => packItemsIntoSheets(authorizedSelectedItems, paperMode, showParentSetupGuide),
+    [authorizedSelectedItems, paperMode, showParentSetupGuide],
+  );
+
   const toggleSelect = (id: string) => {
+    const item = allItemsMap.get(id);
+    if (item && !selectedIds.includes(id) && !isGuest && !userHasPro && isItemPaidOnly(item)) {
+      openUpgradePrompt(item.title);
+      return;
+    }
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
@@ -703,6 +780,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     moduleStageQuestions.every((item) => selectedIds.includes(item.id));
 
   const handleToggleSelectModule = () => {
+    if (
+      !isGuest &&
+      !userHasPro &&
+      moduleStageQuestions.some((it) => isItemPaidOnly(it))
+    ) {
+      openUpgradePrompt(`${filterStage} · ${DOC_MODULE_NAMES[filterDocModule]}`);
+      return;
+    }
     const ids = moduleStageQuestions.map((i) => i.id);
     if (allModuleSelected) {
       setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
@@ -721,6 +806,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     allStageQuestions.every((item) => selectedIds.includes(item.id));
 
   const handleToggleSelectWholeStage = () => {
+    if (
+      !isGuest &&
+      !userHasPro &&
+      allStageQuestions.some((it) => isItemPaidOnly(it))
+    ) {
+      openUpgradePrompt(`${filterStage} 全部六大模块`);
+      return;
+    }
     const ids = allStageQuestions.map((i) => i.id);
     if (allStageSelected) {
       setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
@@ -735,6 +828,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     kitChallenges.length > 0 && kitChallenges.every((c) => selectedIds.includes(c.id));
 
   const handleToggleSelectKit = () => {
+    if (!isGuest && !userHasPro && !isKitChallengeFreeToPrint(filterKitId)) {
+      const kit = getKitById(filterKitId);
+      openUpgradePrompt(`${kit?.name || '进阶套装'} 拼搭轮廓底图`);
+      return;
+    }
     const kitIds = kitChallenges.map((c) => c.id);
     if (allKitSelected) {
       setSelectedIds((prev) => prev.filter((id) => !kitIds.includes(id)));
@@ -764,8 +862,21 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   };
 
   const handleExportPrint = () => {
+    if (isGuest) {
+      onNotify('请先注册或登录家长账号后再导出打印文件', 'warn');
+      openGuestPrompt();
+      return;
+    }
     if (selectedItems.length === 0) {
       onNotify('请先在左侧勾选至少 1 张实物垫板或拼搭底图，再导出打印', 'warn');
+      return;
+    }
+    if (!userHasPro && lockedSelectedItems.length > 0) {
+      openUpgradePrompt(
+        lockedSelectedItems.length === 1
+          ? lockedSelectedItems[0].title
+          : `${lockedSelectedItems.length} 张付费权益垫板`,
+      );
       return;
     }
     window.print();
@@ -776,10 +887,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const isColor = printTheme === 'color';
   const paperLabel =
     paperMode === 'a5-single'
-      ? 'A5 单卡 1:1'
+      ? 'A5 纸直打 1:1'
       : paperMode === 'a4-compact'
-      ? 'A4 紧凑省纸'
-      : 'A4 严格 1:1 实寸';
+      ? 'A4 紧凑排版'
+      : 'A4 1:1 实寸';
 
   return (
     <>
@@ -803,22 +914,91 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
           <button
             type="button"
-            disabled={selectedItems.length === 0}
+            disabled={!isGuest && selectedItems.length === 0}
             onClick={handleExportPrint}
             className={`px-5 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-              selectedItems.length === 0
+              isGuest
+                ? 'bg-[#DED6C9] hover:bg-[#D4C9B8] text-[#6B5B4E] cursor-pointer'
+                : selectedItems.length === 0
                 ? 'bg-[#DED6C9] text-[#8E8173] cursor-not-allowed'
+                : !userHasPro && lockedSelectedItems.length > 0
+                ? 'bg-[#2D2118] hover:bg-[#1E1610] text-white shadow-xs'
                 : 'bg-[#E85334] hover:bg-[#D14225] text-white shadow-xs'
             }`}
           >
-            <Printer className="w-4 h-4" />
-            <span>
-              导出打印文件
-              {printSheets.length > 0
-                ? `（共 ${printSheets.length} 页 ${paperMode === 'a5-single' ? 'A5' : 'A4'}）`
-                : ''}
-            </span>
+            {isGuest ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>注册后导出打印文件</span>
+              </>
+            ) : !userHasPro && lockedSelectedItems.length > 0 ? (
+              <>
+                <Lock className="w-4 h-4 text-[#F69882]" />
+                <span>解锁付费权益后导出</span>
+              </>
+            ) : (
+              <>
+                <Printer className="w-4 h-4" />
+                <span>
+                  导出打印文件
+                  {printSheets.length > 0
+                    ? `（共 ${printSheets.length} 页 ${paperMode === 'a5-single' ? 'A5' : 'A4'}）`
+                    : ''}
+                </span>
+              </>
+            )}
           </button>
+        </div>
+
+        {/* Clean Single-Line Entitlement Status Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E6DFD3] text-xs">
+          {isGuest ? (
+            <>
+              <div className="text-[#5E4E41]">
+                <strong className="text-[#2D2118]">游客预览模式</strong>
+                <span className="mx-1.5 text-[#C5B9A8]">·</span>
+                <span>免费注册后即可打印 S1 全阶段全部题目、S2–S4 数与数量及基础套装底图</span>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToAccount}
+                className="font-bold text-[#E85334] hover:underline whitespace-nowrap shrink-0"
+              >
+                去注册 / 登录 →
+              </button>
+            </>
+          ) : userHasPro ? (
+            <>
+              <div className="text-[#2F6B55] font-semibold inline-flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {authUser.role === 'admin' ? '管理员权限' : '终身打印权益会员'} · 全部 4 阶 6 模块、全套装拼搭底图及后续新题无限次打印
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToAccount}
+                className="text-[#6B5B4E] hover:text-[#2D2118] font-medium whitespace-nowrap shrink-0"
+              >
+                查看账号权益
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="text-[#5E4E41]">
+                <strong className="text-[#2D2118]">免费注册会员</strong>
+                <span className="mx-1.5 text-[#C5B9A8]">·</span>
+                <span>已享 S1 全套 + 各阶段数与数量 + 基础套装免费打印，其余带锁题卡需兑换解锁</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => openUpgradePrompt()}
+                className="font-bold text-[#E85334] hover:underline whitespace-nowrap shrink-0"
+              >
+                兑换码解锁全套 →
+              </button>
+            </>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -978,6 +1158,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                         q.module_id === docId &&
                         selectedIds.includes(`q::${q.question_id}`),
                     ).length;
+                    const modLockedForFree = !userHasPro && filterStage !== 'S1' && docId !== 'M01';
                     return (
                       <button
                         key={docId}
@@ -989,8 +1170,13 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             : 'bg-white border-[#E6DFD3] text-[#5E4E41] hover:bg-[#FAF8F5]'
                         }`}
                       >
-                        <div className="flex items-center justify-between text-[11px] font-bold">
-                          <span className="truncate">{mod.name}</span>
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-bold">
+                          <span className="truncate inline-flex items-center gap-1">
+                            {modLockedForFree && (
+                              <Lock className="w-3 h-3 text-[#B59F88] shrink-0" />
+                            )}
+                            <span className="truncate">{mod.name}</span>
+                          </span>
                           <span className="font-mono tabular-nums text-[10px] opacity-80">
                             {pickedInMod > 0 ? `${pickedInMod}/${countInMod}` : countInMod}
                           </span>
@@ -1031,13 +1217,17 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-1">
                   {moduleStageQuestions.map((item, idx) => {
                     const checked = selectedIds.includes(item.id);
+                    const paidOnly = isItemPaidOnly(item);
+                    const lockedForFree = !isGuest && !userHasPro && paidOnly;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => toggleSelect(item.id)}
                         className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                          checked
+                          lockedForFree
+                            ? 'bg-[#FAF8F5] border-[#E6DFD3] hover:border-[#D7C7B2]'
+                            : checked
                             ? 'bg-[#FEF6F3] border-[#E85334]'
                             : 'bg-[#FAF8F5] border-[#E6DFD3] hover:bg-white'
                         }`}
@@ -1047,18 +1237,28 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             {idx + 1}. {item.title}
                           </div>
                           <div className="text-[11px] text-[#6B5B4E] mt-0.5 truncate">
-                            {item.matTypeLabel} · 需配实物积木
+                            {item.matTypeLabel}
+                            {paidOnly && !userHasPro && (
+                              <span className="text-[#C43C20] font-semibold"> · 付费权益</span>
+                            )}
                           </div>
                         </div>
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                            checked
-                              ? 'bg-[#E85334] border-[#E85334] text-white'
-                              : 'bg-white border-[#CFC5B6]'
-                          }`}
-                        >
-                          {checked && <Check className="w-3.5 h-3.5" />}
-                        </span>
+                        {lockedForFree ? (
+                          <span className="px-2 py-1 rounded-lg bg-[#FEF3F0] text-[#C43C20] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            解锁
+                          </span>
+                        ) : (
+                          <span
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                              checked
+                                ? 'bg-[#E85334] border-[#E85334] text-white'
+                                : 'bg-white border-[#CFC5B6]'
+                            }`}
+                          >
+                            {checked && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1070,24 +1270,33 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             {sourceTab === 'official' && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {KITS.map((kit) => (
-                    <button
-                      key={kit.id}
-                      type="button"
-                      onClick={() => setFilterKitId(kit.id)}
-                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
-                        filterKitId === kit.id
-                          ? 'bg-[#2D2118] text-white border-[#2D2118] font-semibold'
-                          : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
-                      }`}
-                    >
-                      {kit.name}
-                    </button>
-                  ))}
+                  {KITS.map((kit) => {
+                    const kitPaidOnly = !isKitChallengeFreeToPrint(kit.id);
+                    return (
+                      <button
+                        key={kit.id}
+                        type="button"
+                        onClick={() => setFilterKitId(kit.id)}
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs border inline-flex items-center gap-1 transition-colors ${
+                          filterKitId === kit.id
+                            ? 'bg-[#2D2118] text-white border-[#2D2118] font-semibold'
+                            : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
+                        }`}
+                      >
+                        {kitPaidOnly && !userHasPro && <Lock className="w-3 h-3 opacity-80" />}
+                        <span>{kit.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex items-center justify-between text-xs text-[#6B5B4E]">
-                  <span>1:1 几何实木拼搭轮廓卡</span>
+                  <span>
+                    1:1 几何实木拼搭轮廓卡
+                    {!isKitChallengeFreeToPrint(filterKitId) && !userHasPro && (
+                      <span className="text-[#C43C20] font-semibold"> · 付费权益</span>
+                    )}
+                  </span>
                   <button
                     type="button"
                     onClick={handleToggleSelectKit}
@@ -1102,13 +1311,17 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 <div className="space-y-1.5 max-h-[290px] overflow-y-auto pr-1">
                   {kitChallenges.map((item, idx) => {
                     const checked = selectedIds.includes(item.id);
+                    const paidOnly = isItemPaidOnly(item);
+                    const lockedForFree = !isGuest && !userHasPro && paidOnly;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => toggleSelect(item.id)}
                         className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                          checked
+                          lockedForFree
+                            ? 'bg-[#FAF8F5] border-[#E6DFD3] hover:border-[#D7C7B2]'
+                            : checked
                             ? 'bg-[#FEF6F3] border-[#E85334]'
                             : 'bg-[#FAF8F5] border-[#E6DFD3] hover:bg-white'
                         }`}
@@ -1122,15 +1335,22 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                             {(item.bounds.h * UNIT_CM).toFixed(0)}cm
                           </div>
                         </div>
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                            checked
-                              ? 'bg-[#E85334] border-[#E85334] text-white'
-                              : 'bg-white border-[#CFC5B6]'
-                          }`}
-                        >
-                          {checked && <Check className="w-3.5 h-3.5" />}
-                        </span>
+                        {lockedForFree ? (
+                          <span className="px-2 py-1 rounded-lg bg-[#FEF3F0] text-[#C43C20] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            解锁
+                          </span>
+                        ) : (
+                          <span
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                              checked
+                                ? 'bg-[#E85334] border-[#E85334] text-white'
+                                : 'bg-white border-[#CFC5B6]'
+                            }`}
+                          >
+                            {checked && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1226,9 +1446,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['a4-true-1to1', '1:1 实寸垫板', '默认 · 3cm 严格对齐'],
-                      ['a4-compact', '紧凑省纸排版', 'A4 每页拼 4 卡'],
-                      ['a5-single', 'A5 纸直打', '1 卡 1 张 A5 实寸'],
+                      ['a5-single', 'A5 纸直打', '默认 · 1 卡 1 张 A5 实寸'],
+                      ['a4-true-1to1', 'A4 1:1', 'A4 纸实寸 · 3cm 严格对齐'],
+                      ['a4-compact', 'A4 紧凑排版', 'A4 每页拼 4 卡省纸'],
                     ] as [PaperPackingMode, string, string][]
                   ).map(([m, title, sub]) => (
                     <button
@@ -1272,7 +1492,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                         : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
                     }`}
                   >
-                    暖色清晰版
+                    彩色高清
                   </button>
                   <button
                     type="button"
@@ -1283,7 +1503,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                         : 'bg-[#FAF8F5] text-[#6B5B4E] border-[#E6DFD3]'
                     }`}
                   >
-                    黑白省墨版
+                    黑白省墨
                   </button>
                 </div>
               </div>
@@ -1509,7 +1729,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   <div className="pt-1.5 mt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-2 shrink-0 text-[9px] text-[#8A7E72]">
                     <span>
                       抱抱羊·数感启蒙 ·{' '}
-                      {paperMode === 'a4-compact' ? '紧凑省纸操作垫板' : '1:1 实物操作垫板'}
+                      {paperMode === 'a4-compact' ? 'A4 紧凑排版操作垫板' : '1:1 实物操作垫板'}
                     </span>
                     <span className="font-mono tabular-nums">
                       第 {previewPageIdx + 1} / {printSheets.length} 页
@@ -1524,7 +1744,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-[#2D2118]">
-                    {paperMode === 'a4-compact' ? '紧凑省纸打印说明' : '1:1 实寸打印校验说明'}
+                    {paperMode === 'a4-compact' ? 'A4 紧凑排版打印说明' : '1:1 实寸打印校验说明'}
                   </span>
                   <UnitTipPopover align="left" />
                 </div>
@@ -1541,7 +1761,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               </div>
               <p className="text-[11px] text-[#6B5B4E] leading-relaxed">
                 {paperMode === 'a4-compact'
-                  ? '当前为紧凑省纸排版（每页最多 4 张缩略垫板），适合快速预览或离线翻看题卡，非 1:1 实体尺寸；如需将 3cm 实木积木直接摆在纸面上，请切换左侧「1:1 实寸垫板」。'
+                  ? '当前为 A4 紧凑排版（每页最多 4 张缩略垫板），适合快速预览或离线翻看题卡，非 1:1 实体尺寸；如需将 3cm 实木积木直接摆在纸面上，请切换左侧「A5 纸直打」或「A4 1:1」。'
                   : '1:1 实寸比例为 1 单位 = 30mm（每格 3×3cm）。在浏览器打印或导出 PDF 窗口中，请选择「缩放：实际大小 / 100%」（取消“适合可打印区域”）；印出后把 1 块 1 单位方块放进任意 3×3cm 格内，四边重合即精准。'}
               </p>
             </div>
@@ -1551,7 +1771,21 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
       {/* ==================== TRUE 1:1 PHYSICAL PRINT DOM (visible ONLY in @media print) ==================== */}
       <div className="print-only-sheet-root">
-        {printSheets.map((sheet, pIdx) => {
+        {exportablePrintSheets.length === 0 ? (
+          <div
+            style={{
+              padding: '24mm 16mm',
+              textAlign: 'center',
+              fontSize: '12pt',
+              color: '#5E4E41',
+            }}
+          >
+            {isGuest
+              ? '请先注册并登录抱抱羊家长账号后再使用 1:1 打印底图功能。'
+              : '当前所选底图包含未解锁的付费权益题目，请激活兑换码后导出打印。'}
+          </div>
+        ) : (
+          exportablePrintSheets.map((sheet, pIdx) => {
           const isA5 = sheet.paper === 'a5';
           const pageW = '210mm';
           const pageH = isA5 ? '147.5mm' : '296mm';
@@ -1771,17 +2005,31 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 <span>
                   抱抱羊·数感启蒙 ·{' '}
                   {paperMode === 'a4-compact'
-                    ? '紧凑省纸操作垫板'
+                    ? 'A4 紧凑排版操作垫板'
                     : '1:1 实寸实物操作垫板（1 单位 = 30mm）'}
                 </span>
                 <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}>
-                  第 {pIdx + 1} / {printSheets.length} 页
+                  第 {pIdx + 1} / {exportablePrintSheets.length} 页
                 </span>
               </div>
             </div>
           );
-        })}
+        })
+        )}
       </div>
+
+      {/* Registration / Paid Print Unlock Modal */}
+      <PrintUnlockModal
+        open={unlockModal.open}
+        mode={unlockModal.mode}
+        contextLabel={unlockModal.contextLabel}
+        authUser={authUser}
+        purchaseConfig={printPurchaseConfig}
+        onClose={() => setUnlockModal((prev) => ({ ...prev, open: false }))}
+        onGoToAccount={onGoToAccount}
+        onAuthChange={onAuthChange}
+        onNotify={onNotify}
+      />
     </>
   );
 };

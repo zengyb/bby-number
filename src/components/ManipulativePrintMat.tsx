@@ -119,6 +119,120 @@ const VIEW_CN: Record<string, string> = {
   rightview: '右侧平视',
 };
 
+const VIEW_SHORT_CN: Record<string, string> = {
+  frontview: '正面视图',
+  topview: '头顶俯视图',
+  leftview: '左侧视图',
+  rightview: '右侧视图',
+};
+
+interface PrintTowerViewOption {
+  id: string;
+  isCorrect: boolean;
+  topGrid?: boolean[][];
+  bars?: number[];
+}
+
+function buildPrintTowerViewOptions(heights: number[][], ask: string): PrintTowerViewOption[] {
+  const rows = heights.length;
+  const cols = heights[0]?.length || 2;
+  const sum = heights.flat().reduce((a, b) => a + b, 0);
+
+  if (ask === 'topview') {
+    const correctGrid = heights.map((r) => r.map((v) => v > 0));
+    const sig = (g: boolean[][]) => g.map((r) => r.map((v) => (v ? '1' : '0')).join('')).join('|');
+    const seen = new Set<string>([sig(correctGrid)]);
+    const opts: PrintTowerViewOption[] = [{ id: 'opt-0', isCorrect: true, topGrid: correctGrid }];
+
+    const candidates: boolean[][][] = [];
+    // Keep same rows x cols dimensions so shape alone doesn't give away the answer
+    if (rows === cols) {
+      candidates.push(
+        Array.from({ length: rows }, (_, r) =>
+          Array.from({ length: cols }, (_, c) => correctGrid[rows - 1 - c][r]),
+        ),
+      );
+    }
+    candidates.push(
+      // Vertical mirror (front/back swap — very common child misconception)
+      [...correctGrid].reverse().map((r) => [...r]),
+      // Horizontal mirror (left/right swap)
+      correctGrid.map((r) => [...r].reverse()),
+      // Toggle one cell variants
+      correctGrid.map((r, ri) => r.map((v, ci) => (ri === 0 && ci === 0 ? !v : v))),
+      correctGrid.map((r, ri) => r.map((v, ci) => (ri === rows - 1 && ci === cols - 1 ? !v : v))),
+      correctGrid.map((r, ri) => r.map((v, ci) => (ri === 0 && ci === cols - 1 ? !v : v))),
+      correctGrid.map((r, ri) => r.map((v, ci) => (ri === rows - 1 && ci === 0 ? !v : v))),
+    );
+
+    for (const cand of candidates) {
+      if (opts.length >= 3) break;
+      const s = sig(cand);
+      if (!seen.has(s) && cand.flat().some(Boolean)) {
+        seen.add(s);
+        opts.push({ id: `opt-${opts.length}`, isCorrect: false, topGrid: cand });
+      }
+    }
+
+    const rot = (sum + 1) % opts.length;
+    return [...opts.slice(rot), ...opts.slice(0, rot)];
+  }
+
+  let correctBars: number[] = [];
+  if (ask === 'frontview') {
+    correctBars = Array.from({ length: cols }, (_, c) =>
+      Math.max(...heights.map((r) => r[c] || 0)),
+    );
+  } else if (ask === 'leftview') {
+    correctBars = heights.map((r) => Math.max(...r));
+  } else {
+    correctBars = [...heights].reverse().map((r) => Math.max(...r));
+  }
+
+  const seen = new Set<string>([correctBars.join(',')]);
+  const opts: PrintTowerViewOption[] = [{ id: 'opt-0', isCorrect: true, bars: correctBars }];
+  const variants: number[][] = [
+    [...correctBars].reverse(),
+    correctBars.map((v, i) => (i === 0 ? Math.max(1, v - 1) : Math.min(3, v + 1))),
+    correctBars.map((v, i) => (i === correctBars.length - 1 ? Math.min(3, v + 1) : Math.max(1, v - 1))),
+    correctBars.map((v, i) => (i === 0 ? Math.min(3, v + 1) : v)),
+    correctBars.map((v, i) => (i === correctBars.length - 1 ? Math.max(1, v - 1) : Math.min(3, v + 1))),
+    correctBars.map((v) => Math.max(1, v)),
+  ];
+
+  for (const v of variants) {
+    if (opts.length >= 3) break;
+    const key = v.join(',');
+    if (!seen.has(key) && v.every((n) => n >= 0 && n <= 4) && v.some((n) => n > 0)) {
+      seen.add(key);
+      opts.push({ id: `opt-${opts.length}`, isCorrect: false, bars: v });
+    }
+  }
+
+  const askOffset = ask === 'frontview' ? 1 : ask === 'leftview' ? 2 : 0;
+  const rot = (sum + askOffset) % opts.length;
+  return [...opts.slice(rot), ...opts.slice(0, rot)];
+}
+
+function buildPrintTowerCountChoices(total: number, rawChoices: unknown): number[] {
+  const nums = new Set<number>();
+  if (Array.isArray(rawChoices)) {
+    for (const item of rawChoices) {
+      const n = Number(item);
+      if (Number.isFinite(n) && n > 0) nums.add(Math.round(n));
+    }
+  }
+  nums.add(total);
+  const fallbacks = [total - 1, total + 1, total + 2, total - 2, total + 3];
+  for (const n of fallbacks) {
+    if (nums.size >= 4) break;
+    if (n > 0) nums.add(n);
+  }
+  return Array.from(nums)
+    .sort((a, b) => a - b)
+    .slice(0, 4);
+}
+
 type SingleChoiceVariant =
   | 'distance_houses'
   | 'compare_roads'
@@ -331,15 +445,20 @@ export function getManipulativeMatInfo(q: StructuredQuestion): ManipulativeMatIn
       const total = heights.flat().reduce((a, b) => a + b, 0);
       const ask = String(st.ask || 'frontview');
       const matrixDesc = heights.map((r, ri) => `第${ri + 1}排[${r.join(',')}]`).join('、');
+      const widthMm = cols >= 3 ? 182 : 162;
+      const heightMm = Math.max(rows * UNIT_MM + 36, 96);
       return {
-        matTypeLabel: `1:1 ${rows}×${cols} 立体搭塔底板`,
+        matTypeLabel:
+          type === 'tower_views'
+            ? `1:1 ${rows}×${cols} 搭塔底板 · 视图选择卡`
+            : `1:1 ${rows}×${cols} 搭塔底板 · 数块选择卡`,
         materialsText: `${total} 块 1 单位方块`,
         setupText:
           type === 'tower_views'
-            ? `家长摆题：照底板层数（${matrixDesc}）搭出积木塔，请孩子从「${VIEW_CN[ask] || '正面'}」观察并描述轮廓。`
-            : `家长摆题：照底板层数（${matrixDesc}）搭好积木塔，请孩子先目测猜总数，再逐层拆开验证共 ${total} 块。`,
-        widthMm: cols * UNIT_MM + 56,
-        heightMm: rows * UNIT_MM + 40,
+            ? `家长摆题：照底板层数（${matrixDesc}）搭出积木塔，请孩子从「${VIEW_CN[ask] || '正面'}」观察并在右侧圈出对应视图。`
+            : `家长摆题：照底板层数（${matrixDesc}）搭好积木塔，请孩子先目测并在右侧圈出总块数，再逐层拆开点数验证。`,
+        widthMm,
+        heightMm,
       };
     }
 
@@ -1358,23 +1477,53 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
       ];
       const rows = heights.length;
       const cols = heights[0]?.length || 2;
+      const total = heights.flat().reduce((a, b) => a + b, 0);
+      const ask = String(st.ask || 'frontview');
       const gridW = cols * UNIT_MM;
       const gridH = rows * UNIT_MM;
-      const startX = 28;
-      const startY = 15;
+      const sidePad = cols >= 3 ? 16.5 : 18;
+      const startX = sidePad;
+      const startY = Math.round((h - gridH) / 2) - 1;
+      const dividerX = startX + gridW + sidePad + (cols >= 3 ? 1.5 : 2);
+      const optStartX = dividerX + 4;
+      const optColW = w - optStartX - 2;
+      const letters = ['A', 'B', 'C', 'D'];
+      const badgeFill = isColor ? '#FAF3E8' : '#F2F2F2';
+      const blockFill = woodFill('cube_1u');
+
+      const viewOptions =
+        type === 'tower_views' ? buildPrintTowerViewOptions(heights, ask) : [];
+      const countChoices =
+        type === 'tower_count' ? buildPrintTowerCountChoices(total, st.choices) : [];
+
       return (
         <>
-          <text x={startX + gridW / 2} y="8.5" textAnchor="middle" fontSize="4.2" fontWeight="700" fill={inkMuted}>
+          {/* Left Zone: True 1:1 (30mm x 30mm per cell) Stacking Baseplate */}
+          <text
+            x={startX + gridW / 2}
+            y={startY - 6}
+            textAnchor="middle"
+            fontSize="4.0"
+            fontWeight="700"
+            fill={inkMuted}
+          >
             ↓ 俯视（按数字叠高方块）
           </text>
-          <text x="12" y={startY + gridH / 2 + 1.5} textAnchor="middle" fontSize="4.2" fontWeight="700" fill={inkMuted}>
+          <text
+            x={sidePad / 2}
+            y={startY + gridH / 2 + 1.3}
+            textAnchor="middle"
+            fontSize="3.6"
+            fontWeight="700"
+            fill={inkMuted}
+          >
             左视 →
           </text>
           <text
-            x={startX + gridW + 14}
-            y={startY + gridH / 2 + 1.5}
+            x={startX + gridW + sidePad / 2}
+            y={startY + gridH / 2 + 1.3}
             textAnchor="middle"
-            fontSize="4.2"
+            fontSize="3.6"
             fontWeight="700"
             fill={inkMuted}
           >
@@ -1397,7 +1546,7 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
                   />
                   <text
                     x={startX + c * UNIT_MM + 15}
-                    y={startY + r * UNIT_MM + 17}
+                    y={startY + r * UNIT_MM + 16.8}
                     textAnchor="middle"
                     fontSize="4.5"
                     fill={inkMuted}
@@ -1413,14 +1562,251 @@ export const ManipulativePrintMatSvg: React.FC<ManipulativePrintMatSvgProps> = (
           <rect x={startX} y={startY + gridH} width={gridW} height="3.2" fill={inkAccent} />
           <text
             x={startX + gridW / 2}
-            y={startY + gridH + 10.5}
+            y={startY + gridH + 10}
             textAnchor="middle"
-            fontSize="4.6"
+            fontSize="4.4"
             fontWeight="800"
             fill={inkAccent}
           >
             ▲ 正面边
           </text>
+
+          {/* Subtle Vertical Divider */}
+          <line
+            x1={dividerX}
+            y1="5"
+            x2={dividerX}
+            y2={h - 4}
+            stroke={strokeBox}
+            strokeWidth="0.6"
+            strokeDasharray="2 2"
+          />
+
+          {/* Right Zone: Vertical Answer Options with Pencil Selection Rings */}
+          {type === 'tower_views' ? (
+            <g>
+              <text
+                x={optStartX + optColW / 2}
+                y="8.5"
+                textAnchor="middle"
+                fontSize="3.8"
+                fontWeight="700"
+                fill={inkMain}
+              >
+                圈出「{VIEW_SHORT_CN[ask] || '对应视图'}」
+              </text>
+
+              {viewOptions.map((opt, idx) => {
+                const cardH = 24.5;
+                const cardGap = 3.5;
+                const cy = 12.5 + idx * (cardH + cardGap);
+                const centerY = cy + cardH / 2;
+                const diagLeft = optStartX + 12.5;
+                const diagRight = optStartX + optColW - 12.5;
+                const diagW = diagRight - diagLeft;
+                const diagCenterX = (diagLeft + diagRight) / 2;
+
+                return (
+                  <g key={opt.id}>
+                    <rect
+                      x={optStartX}
+                      y={cy}
+                      width={optColW}
+                      height={cardH}
+                      rx="2.6"
+                      fill="#FFFFFF"
+                      stroke={strokeBox}
+                      strokeWidth="0.7"
+                    />
+
+                    {/* Option Letter Badge */}
+                    <circle
+                      cx={optStartX + 6.3}
+                      cy={centerY}
+                      r="3.7"
+                      fill={badgeFill}
+                      stroke={strokeBox}
+                      strokeWidth="0.55"
+                    />
+                    <text
+                      x={optStartX + 6.3}
+                      y={centerY + 1.5}
+                      textAnchor="middle"
+                      fontSize="4.2"
+                      fontWeight="800"
+                      fill={inkMain}
+                    >
+                      {letters[idx]}
+                    </text>
+
+                    {/* Orthographic Miniature Diagram */}
+                    {opt.topGrid ? (
+                      (() => {
+                        const gRows = opt.topGrid.length;
+                        const gCols = opt.topGrid[0]?.length || 2;
+                        const cell = Math.min(6.4, (diagW - 2) / gCols, (cardH - 7.5) / gRows);
+                        const gw = gCols * cell;
+                        const gh = gRows * cell;
+                        const gx = diagCenterX - gw / 2;
+                        const gy = cy + (cardH - gh - 2.2) / 2;
+                        return (
+                          <g>
+                            {opt.topGrid.map((rowArr, ri) =>
+                              rowArr.map((filled, ci) => (
+                                <rect
+                                  key={`${ri}-${ci}`}
+                                  x={gx + ci * cell}
+                                  y={gy + ri * cell}
+                                  width={cell}
+                                  height={cell}
+                                  fill={filled ? blockFill : '#FFFFFF'}
+                                  stroke={filled ? inkMain : strokeBox}
+                                  strokeWidth={filled ? '0.55' : '0.45'}
+                                  strokeDasharray={filled ? undefined : '1.1 0.9'}
+                                />
+                              )),
+                            )}
+                            {/* Coral-red front reference edge */}
+                            <rect
+                              x={gx}
+                              y={gy + gh + 0.4}
+                              width={gw}
+                              height="1.4"
+                              rx="0.4"
+                              fill={inkAccent}
+                            />
+                          </g>
+                        );
+                      })()
+                    ) : opt.bars ? (
+                      (() => {
+                        const bars = opt.bars;
+                        const maxBar = Math.max(3, ...bars);
+                        const cube = Math.min(5.2, (diagW - 4) / bars.length, (cardH - 6.5) / maxBar);
+                        const totalW = bars.length * cube;
+                        const bx0 = diagCenterX - totalW / 2;
+                        const baseY = cy + cardH - 3.8;
+                        return (
+                          <g>
+                            <line
+                              x1={bx0 - 2}
+                              y1={baseY}
+                              x2={bx0 + totalW + 2}
+                              y2={baseY}
+                              stroke={inkMain}
+                              strokeWidth="0.7"
+                              strokeLinecap="round"
+                            />
+                            {bars.map((bh, bi) =>
+                              Array.from({ length: bh }).map((__, lv) => (
+                                <rect
+                                  key={`${bi}-${lv}`}
+                                  x={bx0 + bi * cube}
+                                  y={baseY - (lv + 1) * cube}
+                                  width={cube}
+                                  height={cube}
+                                  fill={blockFill}
+                                  stroke={inkMain}
+                                  strokeWidth="0.55"
+                                />
+                              )),
+                            )}
+                            {ask === 'leftview' && (
+                              <circle cx={bx0 + totalW + 2.2} cy={baseY} r="1.0" fill={inkAccent} />
+                            )}
+                            {ask === 'rightview' && (
+                              <circle cx={bx0 - 2.2} cy={baseY} r="1.0" fill={inkAccent} />
+                            )}
+                          </g>
+                        );
+                      })()
+                    ) : null}
+
+                    {/* Pencil Selection Circle */}
+                    <circle
+                      cx={optStartX + optColW - 6.3}
+                      cy={centerY}
+                      r="3.2"
+                      fill="#FFFFFF"
+                      stroke={inkMuted}
+                      strokeWidth="0.75"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : (
+            <g>
+              <text
+                x={optStartX + optColW / 2}
+                y="8.5"
+                textAnchor="middle"
+                fontSize="3.8"
+                fontWeight="700"
+                fill={inkMain}
+              >
+                一共几块？（圈一圈）
+              </text>
+
+              {countChoices.map((num, idx) => {
+                const cardH = 17.5;
+                const cardGap = 3.2;
+                const cy = 12.5 + idx * (cardH + cardGap);
+                const centerY = cy + cardH / 2;
+
+                return (
+                  <g key={`cnt-${num}`}>
+                    <rect
+                      x={optStartX}
+                      y={cy}
+                      width={optColW}
+                      height={cardH}
+                      rx="2.6"
+                      fill="#FFFFFF"
+                      stroke={strokeBox}
+                      strokeWidth="0.7"
+                    />
+                    <circle
+                      cx={optStartX + 6.3}
+                      cy={centerY}
+                      r="3.4"
+                      fill={badgeFill}
+                      stroke={strokeBox}
+                      strokeWidth="0.55"
+                    />
+                    <text
+                      x={optStartX + 6.3}
+                      y={centerY + 1.4}
+                      textAnchor="middle"
+                      fontSize="3.9"
+                      fontWeight="800"
+                      fill={inkMain}
+                    >
+                      {letters[idx]}
+                    </text>
+                    <text
+                      x={optStartX + optColW / 2}
+                      y={centerY + 2.0}
+                      textAnchor="middle"
+                      fontSize="5.8"
+                      fontWeight="800"
+                      fill={inkMain}
+                    >
+                      {num} 块
+                    </text>
+                    <circle
+                      cx={optStartX + optColW - 6.3}
+                      cy={centerY}
+                      r="3.1"
+                      fill="#FFFFFF"
+                      stroke={inkMuted}
+                      strokeWidth="0.75"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
         </>
       );
     }

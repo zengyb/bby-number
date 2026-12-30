@@ -1,8 +1,12 @@
 import {
+  AdminUserRecord,
   AuthUser,
   LocalAppProgress,
+  PrintPurchaseConfig,
   ShopConfig,
   StructuredQuestion,
+  VoucherRecord,
+  VoucherStatus,
 } from '../types/moduwood';
 
 /**
@@ -75,7 +79,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_TIMEOUT_MS = 12000;
+const DEFAULT_TIMEOUT_MS = 18000;
 
 async function apiRequest<T>(
   path: string,
@@ -161,7 +165,7 @@ export interface BootstrapPayload {
 }
 
 export async function fetchBootstrap(): Promise<BootstrapPayload> {
-  return apiRequest<BootstrapPayload>('/api/bootstrap', { timeoutMs: 15000 });
+  return apiRequest<BootstrapPayload>('/api/bootstrap', { timeoutMs: 20000 });
 }
 
 export async function fetchAuthStatus(): Promise<{
@@ -169,7 +173,7 @@ export async function fetchAuthStatus(): Promise<{
   envPasscodeActive: boolean;
   storageBackend: 'cloudflare_d1' | 'local_server';
 }> {
-  return apiRequest('/api/auth/status', { timeoutMs: 10000 });
+  return apiRequest('/api/auth/status', { timeoutMs: 15000 });
 }
 
 export async function setupInitialAdmin(payload: {
@@ -227,6 +231,59 @@ export async function logoutAccount(): Promise<void> {
   } finally {
     setMemoryAuthToken(null);
   }
+}
+
+export async function fetchCurrentUser(): Promise<{ user: AuthUser }> {
+  return apiRequest('/api/auth/me', { auth: true });
+}
+
+export async function updateOwnProfile(
+  displayName: string,
+): Promise<{ user: AuthUser; token?: string }> {
+  const res = await apiRequest<{ user: AuthUser; token?: string }>('/api/auth/profile', {
+    method: 'PATCH',
+    body: { displayName },
+    auth: true,
+  });
+  if (res.token) {
+    setMemoryAuthToken(res.token);
+  }
+  return res;
+}
+
+export async function changeOwnPassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; user: AuthUser; token?: string }> {
+  const res = await apiRequest<{ ok: boolean; user: AuthUser; token?: string }>(
+    '/api/auth/change-password',
+    {
+      method: 'POST',
+      body: payload,
+      auth: true,
+    },
+  );
+  if (res.token) {
+    setMemoryAuthToken(res.token);
+  }
+  return res;
+}
+
+export async function redeemVoucherCode(
+  code: string,
+): Promise<{ user: AuthUser; token?: string; voucherCode: string }> {
+  const res = await apiRequest<{ user: AuthUser; token?: string; voucherCode: string }>(
+    '/api/vouchers/redeem',
+    {
+      method: 'POST',
+      body: { code },
+      auth: true,
+    },
+  );
+  if (res.token) {
+    setMemoryAuthToken(res.token);
+  }
+  return res;
 }
 
 export async function fetchCloudProgress(): Promise<{ progress: LocalAppProgress | null }> {
@@ -299,6 +356,81 @@ export async function importAdminQuestions(
 export async function resetAdminQuestions(): Promise<{ questions: StructuredQuestion[] }> {
   return apiRequest('/api/admin/questions/reset', {
     method: 'POST',
+    auth: true,
+  });
+}
+
+/* ==================== Admin Voucher & User Management APIs ==================== */
+
+export async function saveAdminPrintPurchaseConfig(
+  printPurchase: PrintPurchaseConfig,
+): Promise<{ shopConfig: ShopConfig }> {
+  return apiRequest('/api/admin/print-purchase-config', {
+    method: 'PUT',
+    body: { printPurchase },
+    auth: true,
+  });
+}
+
+export async function fetchAdminVouchers(): Promise<{ vouchers: VoucherRecord[] }> {
+  return apiRequest('/api/admin/vouchers', { auth: true });
+}
+
+export async function generateAdminVouchers(payload: {
+  count: number;
+  batchNote?: string;
+}): Promise<{ created: VoucherRecord[]; vouchers: VoucherRecord[] }> {
+  return apiRequest('/api/admin/vouchers/generate', {
+    method: 'POST',
+    body: payload,
+    auth: true,
+  });
+}
+
+export async function updateAdminVoucherStatus(
+  code: string,
+  status: Extract<VoucherStatus, 'active' | 'revoked'>,
+): Promise<{ vouchers: VoucherRecord[] }> {
+  return apiRequest(`/api/admin/vouchers/${encodeURIComponent(code)}/status`, {
+    method: 'PATCH',
+    body: { status },
+    auth: true,
+  });
+}
+
+export async function fetchAdminUsers(): Promise<{ users: AdminUserRecord[] }> {
+  return apiRequest('/api/admin/users', { auth: true });
+}
+
+export async function updateAdminUser(
+  userId: string,
+  payload: { displayName?: string; disabled?: boolean },
+): Promise<{ users: AdminUserRecord[] }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: payload,
+    auth: true,
+  });
+}
+
+export async function bindAdminUserVoucher(
+  userId: string,
+  code: string,
+): Promise<{ users: AdminUserRecord[]; vouchers: VoucherRecord[] }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/bind-voucher`, {
+    method: 'POST',
+    body: { code },
+    auth: true,
+  });
+}
+
+export async function unbindAdminUserVoucher(
+  userId: string,
+  revokeCode = true,
+): Promise<{ users: AdminUserRecord[]; vouchers: VoucherRecord[] }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/unbind-voucher`, {
+    method: 'POST',
+    body: { revokeCode },
     auth: true,
   });
 }
